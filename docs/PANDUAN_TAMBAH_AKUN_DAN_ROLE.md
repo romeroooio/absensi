@@ -12,7 +12,7 @@ Setelah **1 kali deploy** Edge Function `create-employee-account`, Manajer/HR ti
 2. Klik **Deploy a new function** → pilih **Via Editor**.
 3. Isi nama function persis: **`create-employee-account`**.
 4. Salin seluruh isi file [`supabase/functions/create-employee-account/index.ts`](../supabase/functions/create-employee-account/index.ts), tempel ke editor, lalu klik **Deploy function**. *(Variabel `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY` sudah disediakan otomatis di server Supabase.)*
-5. Buka **Edge Functions → Manage secrets** (atau **Project Settings → Edge Functions → Secrets**), lalu tambahkan secret **`ALLOWED_ORIGINS`** berisi daftar origin yang diizinkan, dipisahkan koma tanpa garis miring di akhir. Contoh: `https://domain-produksi.vercel.app,http://localhost:5173`. Request dari origin di luar daftar akan ditolak (403), dan jika secret ini kosong semua request ditolak.
+5. *(Opsional)* Buka **Edge Functions → Manage secrets** (atau **Project Settings → Edge Functions → Secrets**) jika ingin menetapkan **`ALLOWED_ORIGINS`** secara eksplisit (daftar origin dipisahkan koma tanpa garis miring di akhir, misalnya `https://absensi-psi-nine.vercel.app,http://localhost:5173`). Bila belum diset, function memakai fallback allowlist origin produksi (`https://absensi-psi-nine.vercel.app`), preview Vercel proyek ini, serta `http://localhost` / `http://127.0.0.1`. Request dari origin di luar daftar ditolak (`403`).
 6. Seterusnya, buka halaman **Persetujuan HR** → klik **+ Tambah Karyawan**, centang **Sekalian buat akun login untuk karyawan ini**, isi email, password awal (minimal 8 karakter, kombinasi huruf dan angka), dan pilih role (`Karyawan` / `Manajer / HR`). Karyawan baru dapat langsung login dan scan QR `/absen`.
 
 > **Catatan:** Jika ingin membuat atau mengubah role akun secara manual lewat SQL Editor, ikuti langkah-langkah di bawah ini.
@@ -25,8 +25,8 @@ Kolom `role` pada tabel `public.user_profiles` **hanya menerima 2 nilai** (huruf
 
 | Nilai `role` | Peran di Aplikasi | Hak Akses & Tampilan |
 |---|---|---|
-| `manager` | **Manajer / HR** | Akses penuh: **Dashboard** (seluruh tim), **Karyawan** (tambah/edit/catat absensi), dan **Persetujuan HR** (setujui/tolak cuti & **Ekspor .xls**). |
-| `employee` | **Karyawan** | Akses pribadi: **Dashboard Karyawan** (rekap tim + aktivitas & pengajuan pribadi), **Profil Saya**, **Ajukan Cuti**, serta check-in/check-out via QR `/absen`. |
+| `manager` | **Manajer / HR** | Akses penuh: **Dashboard** (seluruh tim), **Karyawan** (tambah/edit/catat absensi), dan **Persetujuan HR** (setujui/tolak cuti & izin perangkat, atur **Lokasi Kantor** GPS, serta **Ekspor .xls**). |
+| `employee` | **Karyawan** | Akses pribadi: **Dashboard Karyawan** (ringkasan kehadiran, status cuti/izin, & aktivitas pribadi yang terisolasi oleh RLS), **Profil Saya**, **Ajukan Cuti**, serta check-in/check-out via QR `/absen`. |
 
 > **Penting:** Jangan mengisi nilai selain `'manager'` atau `'employee'` (misalnya `'staf'` atau `'admin'`), karena database akan menolaknya. Jika ingin mengubah akun karyawan agar terhubung dengan benar ke `/absen`, pastikan `employee_id` terisi dengan ID karyawan yang sesuai dari tabel `public.employees`.
 
@@ -42,7 +42,7 @@ Langkah ini berlaku untuk akun **Manajer/HR** maupun **Karyawan**:
 4. Isi **Email address** dan **Password** akun tersebut.
 5. **Centang** opsi **Auto Confirm User** agar akun dapat langsung login tanpa menunggu verifikasi email.
 6. Klik **Create user**.
-7. Pada daftar user yang baru muncul, salin **User UID** (format UUID, contoh: `765d23f3-edb7-451b-b287-c4abd9589787`).
+7. Pada daftar user yang baru muncul, salin **User UID** (format UUID, contoh: `00000000-0000-0000-0000-000000000000`).
 
 ---
 

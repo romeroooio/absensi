@@ -1,63 +1,42 @@
 # Alur Dashboard Berdasarkan Jenis Akun
 
-Dokumen ini merangkum hasil diskusi tentang perbedaan tampilan akun Manajer/HR dan akun Karyawan. Ini adalah catatan rancangan, bukan implementasi autentikasi atau database.
+Dokumen ini menjelaskan perbedaan akses, tampilan, dan pengamanan server antara akun **Manajer/HR (`manager`)** dan akun **Karyawan (`employee`)** pada sistem **GSU Absensi** (berbasis Supabase Auth + PostgreSQL RLS).
 
-## Tujuan
+---
 
-Saat pengguna login, aplikasi menampilkan navigasi dan dashboard sesuai peran akun. Manajer/HR mempertahankan tampilan pengelolaan yang sekarang. Karyawan mendapat dashboard untuk penggunaan pribadi, dengan beberapa bagian rekap tim tetap terlihat sesuai kesepakatan.
+## 1. Tujuan & Autentikasi
 
-## Peran akun
+- Seluruh pengguna masuk menggunakan email & password via **Supabase Auth** (`LoginPage` di `/`, atau form login terintegrasi di `/absen`).
+- Setelah login, aplikasi membaca peran akun dari tabel `public.user_profiles` (`role`: `'manager'` atau `'employee'`) dan `employee_id`.
+- Peran akun tidak dapat dipilih sendiri oleh karyawan saat login; penetapan peran dikelola oleh Manajer/HR atau SQL Admin.
 
-- **Manajer/HR**: peran ditetapkan oleh pihak yang mengelola akun. Manajer/HR dapat menggunakan tampilan pengelolaan karyawan dan persetujuan.
-- **Karyawan**: akun dihubungkan dengan profil karyawan yang sesuai. Karyawan tidak memilih perannya sendiri pada halaman login.
+---
 
-## Alur setelah login
+## 2. Navigasi Atas (`Topbar`) & Halaman
 
-1. Pengguna memasukkan kredensial pada halaman login.
-2. Sistem memeriksa akun dan membaca peran akun.
-3. Sistem menampilkan navigasi serta dashboard sesuai peran tersebut.
-4. Untuk akun Karyawan, akun harus terhubung ke ID/profil karyawan agar bagian personal menggunakan data orang yang benar.
+### Akun Manajer / HR (`role: 'manager'`)
+- **Navigasi:** **Dashboard**, **Karyawan**, dan **Persetujuan HR**.
+- **Dashboard (`DashboardPage`):** Rekap kehadiran seluruh tim (`AttendanceMatrix`), kartu KPI (Sudah Absen, Belum Absen, Cuti/Sakit Hari Ini, Menunggu Persetujuan), serta pencatatan/edit absensi manual (`AttendanceRecordModal`).
+- **Karyawan (`EmployeePage`):** Direktori seluruh karyawan, tambah/edit karyawan (`EmployeeFormModal` + pembuatan akun login lewat Edge Function `create-employee-account`), serta riwayat detail (`EmployeeProfile`).
+- **Persetujuan HR (`ApprovalsPage`):** Meninjau pengajuan Cuti/Izin Sakit & Izin Ganti Perangkat (diproses atomik via RPC `decide_leave_request` / `decide_device_change_request`), mengatur koordinat GPS & radius kantor (`OfficeLocationModal`), serta **Ekspor .xls**.
 
-## Tampilan akun Manajer/HR
+### Akun Karyawan (`role: 'employee'`)
+- **Navigasi:** **Dashboard** dan **Profil Saya** (menu **Karyawan** dan **Persetujuan HR** disembunyikan di UI dan datanya dibatasi di backend).
+- **Dashboard Karyawan (`EmployeeDashboardPage`):**
+  - Ringkasan pribadi (kehadiran hari ini, sisa kuota cuti, status pengajuan).
+  - Matriks kehadiran & jadwal pribadi, panel **Aktivitas Karyawan**, panel **Status Cuti & Izin**, serta tombol **Ajukan Cuti** (`LeaveRequestModal`).
+- **Profil Saya (`EmployeeProfile`):** Biodata, jadwal kerja, sisa kuota cuti, dan riwayat absensi pribadi.
+- **Absensi Harian (`/absen?kantor=<id>`):** Check-in & Check-out dilakukan melalui scan QR kantor.
 
-- Tidak ada perubahan dari tampilan pengelolaan yang sedang digunakan.
-- Navigasi: **Dashboard**, **Karyawan**, dan **Persetujuan HR**.
-- Dashboard dan daftar menampilkan data tim sesuai fungsi yang sudah ada.
-- Aktivitas karyawan menampilkan catatan check-in/check-out seluruh karyawan.
+---
 
-## Tampilan akun Karyawan
+## 3. Alur Absensi QR (`/absen`) & Keamanan Backend
 
-### Navigasi
-
-- Tampilkan **Dashboard** dan **Profil Saya**.
-- Jangan tampilkan navigasi **Karyawan** atau **Persetujuan HR**.
-- **Profil Saya** membuka profil dan riwayat milik karyawan yang sedang login.
-
-### Dashboard
-
-- Buat komponen UI Dashboard karyawan tersendiri karena susunan kontennya berbeda dari Dashboard Manajer/HR.
-- Dashboard tetap menjadi halaman Dashboard dalam aplikasi; tidak perlu URL atau item navigasi Dashboard kedua. Setelah login, aplikasi memilih komponen dashboard berdasarkan peran akun.
-- **Planned Absences** tetap menampilkan seluruh karyawan, sama seperti pada akun Manajer/HR.
-- Kartu ringkasan **Sudah Absen** dan **Belum Absen** juga tetap menampilkan rekap seluruh karyawan, tanpa perubahan.
-- **Future Events** hanya menampilkan pengajuan cuti/izin milik karyawan yang sedang login.
-- **Aktivitas Karyawan** hanya menampilkan waktu check-in dan check-out milik karyawan yang sedang login.
-- Pertahankan bagian dan alur **Ajukan Cuti** seperti yang sudah ada.
-
-### Tombol dan absensi
-
-- Sembunyikan tombol dashboard **Catat Absensi**, **Buka Direktori Karyawan**, dan **Tinjau Pengajuan** untuk akun Karyawan.
-- Check-in dan check-out karyawan dilakukan melalui scan QR kantor saja.
-- Bagian QR/check-in/check-out menggunakan halaman absensi `/absen` sesuai rancangan terpisah.
-
-## Batasan dan catatan keamanan
-
-- Pada tahap demo saat ini, halaman login belum memverifikasi akun sungguhan. Perbedaan peran dapat disimulasikan untuk melihat UI.
-- Penyimpanan lokal browser tidak memberikan autentikasi atau pembatasan akses yang aman. Pada implementasi sungguhan, server harus memverifikasi sesi, peran akun, dan hubungan akun dengan profil karyawan untuk setiap data yang diminta.
-- Jangan menganggap menyembunyikan navigasi saja sebagai perlindungan data. Setiap pembatasan akses perlu ditegakkan pada backend saat autentikasi/database tersedia.
-- Detail pembuatan akun, pilihan database, dan mekanisme autentikasi akan ditentukan pada tahap berikutnya.
-
-## Hal yang belum ditentukan
-
-- Cara Manajer/HR membuat akun dan memberikan kredensial kepada karyawan.
-- Database dan penyedia autentikasi untuk versi sungguhan.
-- Jadwal serta aturan check-out untuk pilihan shift selain Pagi.
+- **Isolasi Data via RLS (Row Level Security):**
+  - Pembatasan akses tidak hanya mengandalkan UI; di database (`public.employees`, `public.attendance_records`, `public.leave_requests`, `public.device_change_requests`), karyawan (`private.current_employee_id()`) **hanya dapat membaca baris miliknya sendiri**, sedangkan Manajer/HR (`private.is_manager()`) dapat membaca seluruh tim.
+  - Karyawan biasa **tidak dapat** melakukan `INSERT`/`UPDATE` langsung ke `public.attendance_records`.
+- **Validasi Server-Side Atomik (`public.submit_qr_attendance`):**
+  - Memverifikasi **GPS Geofencing *fail-closed*** (kantor wajib memiliki `latitude`, `longitude`, dan `radius_meters`; akurasi GPS wajib `<= 150 m`).
+  - Memverifikasi **Device Binding** (1 perangkat hanya terikat ke 1 akun; perangkat baru/konflik diblokir hingga disetujui HR).
+  - Memverifikasi jadwal shift kantor & jendela waktu server WITA (`Asia/Makassar`): Check-in dibuka 1 jam sebelum mulai shift dan terkunci 1 jam setelah mulai shift; Check-out dibuka 20 menit sebelum selesai shift.
+  - Menentukan status otomatis `'Hadir'` atau `'Terlambat'` berdasarkan jam mulai shift.
