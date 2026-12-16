@@ -58,6 +58,8 @@ export default function DashboardPage({
     { present: 0, notYet: 0, onLeave: 0 }
   );
 
+  const pendingRequestsCount = requests.filter((r) => r.status === 'Menunggu').length;
+
   return (
     <>
       <div className="page-header">
