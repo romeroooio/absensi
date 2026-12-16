@@ -63,7 +63,7 @@ export default function EmployeeFormModal({
 
     const trimmedEmail = email.trim();
     if (!isEditing && createAccount && !trimmedEmail) {
-      nextErrors.email = 'Email wajib diisi untuk membuat akun login.';
+      nextErrors.email = 'Email wajib diisi untuk membuat akun masuk.';
     } else if (trimmedEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
       nextErrors.email = 'Format email tidak valid.';
     }
@@ -89,7 +89,7 @@ export default function EmployeeFormModal({
           'Password awal minimal 8 karakter dan harus mengandung huruf serta angka.';
       }
       if (accountRole !== 'employee' && accountRole !== 'manager') {
-        nextErrors.accountRole = 'Pilih role akun yang valid.';
+        nextErrors.accountRole = 'Pilih peran akun yang valid.';
       }
     }
 
@@ -139,7 +139,7 @@ export default function EmployeeFormModal({
     <Modal
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
-      title={isEditing ? 'Edit Profil Karyawan' : 'Tambah Karyawan'}
+      title={isEditing ? 'Ubah Profil Karyawan' : 'Tambah Karyawan'}
       subtitle={
         isEditing
           ? 'Perbarui data profil, jadwal kerja, dan kuota cuti karyawan.'
@@ -276,7 +276,7 @@ export default function EmployeeFormModal({
 
         <div className="form-field">
           <label>Hari Libur Mingguan (OFF)</label>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+          <div className="weekday-options">
             {WEEKDAY_OPTIONS.map((day) => {
               const active = offWeekdays.includes(day.value);
               return (
@@ -327,28 +327,8 @@ export default function EmployeeFormModal({
         </div>
 
         {!isEditing && (
-          <div
-            style={{
-              marginTop: '6px',
-              padding: '14px',
-              borderRadius: '12px',
-              border: '1px solid var(--border-subtle)',
-              background: 'var(--bg-shell)',
-            }}
-          >
-            <label
-              htmlFor="emp-create-account"
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '10px',
-                cursor: 'pointer',
-                fontSize: '13.5px',
-                fontWeight: 600,
-                color: 'var(--text-primary)',
-                margin: 0,
-              }}
-            >
+          <div className="modal-info-card modal-info-card--muted emp-account-box">
+            <label htmlFor="emp-create-account" className="checkbox-row">
               <input
                 id="emp-create-account"
                 type="checkbox"
@@ -363,20 +343,19 @@ export default function EmployeeFormModal({
                     accountRole: undefined,
                   }));
                 }}
-                style={{ width: '16px', height: '16px', margin: 0, accentColor: 'var(--accent-brick)' }}
               />
-              <span>Sekalian buat akun login untuk karyawan ini</span>
+              <span>Sekalian buat akun masuk untuk karyawan ini</span>
             </label>
-            <p style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
-              Karyawan dapat langsung login ke Dashboard &amp; scan QR absensi menggunakan email dan
-              password di bawah ini.
+            <p className="modal-info-meta emp-account-note">
+              Karyawan dapat langsung masuk ke Dashboard dan memindai QR absensi menggunakan email
+              dan password di bawah ini.
             </p>
 
             {createAccount && (
-              <div className="form-row-2" style={{ marginTop: '12px' }}>
-                <div className="form-field" style={{ marginBottom: 0 }}>
+              <div className="form-row-2 emp-account-fields">
+                <div className="form-field">
                   <label htmlFor="emp-account-password">Password Awal *</label>
-                  <div style={{ display: 'flex', gap: '6px' }}>
+                  <div className="input-with-action">
                     <input
                       id="emp-account-password"
                       type={showPassword ? 'text' : 'password'}
@@ -391,8 +370,11 @@ export default function EmployeeFormModal({
                     <button
                       type="button"
                       className="btn btn-sm"
+                      aria-label={
+                        showPassword ? 'Sembunyikan password' : 'Tampilkan password'
+                      }
+                      aria-pressed={showPassword}
                       onClick={() => setShowPassword((prev) => !prev)}
-                      style={{ flexShrink: 0 }}
                     >
                       {showPassword ? 'Tutup' : 'Lihat'}
                     </button>
@@ -402,8 +384,8 @@ export default function EmployeeFormModal({
                   )}
                 </div>
 
-                <div className="form-field" style={{ marginBottom: 0 }}>
-                  <label htmlFor="emp-account-role">Role Akun *</label>
+                <div className="form-field">
+                  <label htmlFor="emp-account-role">Peran Akun *</label>
                   <select
                     id="emp-account-role"
                     value={accountRole}
@@ -423,19 +405,7 @@ export default function EmployeeFormModal({
         )}
 
         {submitError && (
-          <div
-            role="alert"
-            style={{
-              marginTop: '12px',
-              padding: '10px 12px',
-              borderRadius: '10px',
-              background: 'var(--status-sick-bg)',
-              border: '1px solid var(--status-sick-border)',
-              color: 'var(--status-sick-text)',
-              fontSize: '13px',
-              fontWeight: 500,
-            }}
-          >
+          <div role="alert" className="modal-alert-error modal-alert-error--spaced">
             {submitError}
           </div>
         )}

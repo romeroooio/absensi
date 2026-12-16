@@ -28,6 +28,55 @@ function formatDisplayTime(hhmm) {
   return String(hhmm).replace(':', '.');
 }
 
+function AlertTriangleIcon() {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M12 4 3.2 19.5a1 1 0 0 0 .9 1.5h15.8a1 1 0 0 0 .9-1.5L12 4Z" />
+      <path d="M12 9.5v4.5M12 17.3h.01" />
+    </svg>
+  );
+}
+
+function EyeIcon({ hidden = false }) {
+  return (
+    <svg
+      width="18"
+      height="18"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {hidden ? (
+        <>
+          <path d="M3 3l18 18" />
+          <path d="M10.6 10.6a2 2 0 002.8 2.8" />
+          <path d="M9.9 5.2A10.8 10.8 0 0112 5c5.5 0 9 5.5 9 7 0 .6-.4 1.5-1.2 2.5" />
+          <path d="M6.2 6.2C4 8 3 10.2 3 12c0 1.5 3.5 7 9 7 1.3 0 2.5-.3 3.6-.8" />
+        </>
+      ) : (
+        <>
+          <path d="M2.5 12S6 5 12 5s9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7z" />
+          <circle cx="12" cy="12" r="3" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export default function AbsenPage({
   session,
   userProfile,
@@ -68,6 +117,7 @@ export default function AbsenPage({
   const [deviceReqError, setDeviceReqError] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
   const [shiftCode, setShiftCode] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -507,15 +557,26 @@ export default function AbsenPage({
 
       <div className="form-field">
         <label htmlFor="absen-login-password">Password *</label>
-        <input
-          id="absen-login-password"
-          type="password"
-          autoComplete="current-password"
-          placeholder="Masukkan password"
-          value={loginPassword}
-          onChange={(e) => setLoginPassword(e.target.value)}
-          required
-        />
+        <div className="absen-password-wrap">
+          <input
+            id="absen-login-password"
+            type={showLoginPassword ? 'text' : 'password'}
+            autoComplete="current-password"
+            placeholder="Masukkan password"
+            value={loginPassword}
+            onChange={(e) => setLoginPassword(e.target.value)}
+            required
+          />
+          <button
+            type="button"
+            className="absen-password-toggle"
+            onClick={() => setShowLoginPassword((value) => !value)}
+            aria-label={showLoginPassword ? 'Sembunyikan password' : 'Tampilkan password'}
+            aria-pressed={showLoginPassword}
+          >
+            <EyeIcon hidden={showLoginPassword} />
+          </button>
+        </div>
       </div>
 
       {authError && <div className="field-error" style={{ marginBottom: '12px' }}>{authError}</div>}
@@ -579,6 +640,7 @@ export default function AbsenPage({
     return (
       <div className="absen-stage">
         <div className="absen-error-banner" role="alert">
+          <AlertTriangleIcon />
           <div>
             <h2>
               {isConflict
@@ -636,6 +698,7 @@ export default function AbsenPage({
           <form className="absen-form" onSubmit={handleSubmitDeviceRequest} noValidate>
             {isRejected && (
               <div className="absen-error-banner" style={{ marginBottom: '12px' }} role="alert">
+                <AlertTriangleIcon />
                 <div>
                   <h2>Pengajuan Sebelumnya Ditolak</h2>
                   <p>
@@ -683,6 +746,7 @@ export default function AbsenPage({
   const renderDeviceErrorStage = () => (
     <div className="absen-stage">
       <div className="absen-error-banner" role="alert">
+        <AlertTriangleIcon />
         <div>
           <h2>Verifikasi Perangkat Gagal</h2>
           <p>
@@ -760,7 +824,7 @@ export default function AbsenPage({
             </span>
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn absen-geo-refresh-btn"
               onClick={checkOfficeLocation}
               disabled={submittingAction}
             >
@@ -787,7 +851,7 @@ export default function AbsenPage({
           <p>{geoState.message}</p>
           <button
             type="button"
-            className="btn btn-sm"
+            className="btn absen-geo-refresh-btn"
             style={{ marginTop: '10px' }}
             onClick={checkOfficeLocation}
             disabled={submittingAction}
@@ -1079,6 +1143,7 @@ export default function AbsenPage({
     return (
       <div className="absen-stage">
         <div className="absen-error-banner" role="alert">
+          <AlertTriangleIcon />
           <div>
             <h2>Absensi Ditolak — Kantor Tidak Sesuai</h2>
             <p>

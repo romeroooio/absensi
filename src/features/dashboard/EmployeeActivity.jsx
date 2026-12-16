@@ -46,7 +46,7 @@ export default function EmployeeActivity({ attendanceRecords }) {
                   </div>
                   <div className="event-item-info">
                     <strong>{item.employeeName}</strong>
-                    <span>
+                    <span className="tabular-nums">
                       {item.date ? formatShortDateId(item.date) : 'Tanpa tanggal'}
                       {item.office ? ` · ${item.office}` : ''}
                     </span>

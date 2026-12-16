@@ -262,7 +262,8 @@ export default function OfficeLocationModal({
         <p className="office-geo-note">
           Berdiri di area kantor lalu klik <strong>Ambil Lokasi Saya</strong> untuk mengisi
           koordinat otomatis (atau tempel koordinat dari Google Maps). Kantor yang statusnya{' '}
-          <strong>Belum Diset</strong> tidak akan membatasi jarak absensi.
+          <strong>Belum Diset</strong> akan menolak absensi QR sampai koordinat dan radius GPS
+          disimpan.
         </p>
 
         <div className="office-geo-list">

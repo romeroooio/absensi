@@ -27,7 +27,7 @@ class AppErrorBoundary extends Component {
               <h1>Gagal Memuat Halaman</h1>
             </div>
             <div className="absen-summary-box">
-              <p style={{ fontSize: '13px', color: 'var(--status-sick-text)', lineHeight: 1.5 }}>
+              <p style={{ fontSize: '13px', color: 'var(--status-absent-text)', lineHeight: 1.5 }}>
                 {this.state.errorMessage}
               </p>
             </div>

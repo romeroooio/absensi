@@ -11,7 +11,7 @@
   --font-display: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --text-primary: #18202c;
   --text-secondary: #475569;
-  --text-muted: #64748b;
+  --text-muted: #526071;
 
   /* Borders & Dividers */
   --border-subtle: rgba(15, 23, 42, 0.08);
@@ -23,24 +23,39 @@
   --accent-brick-soft: #f8eeea;
   --accent-brick-border: #e2c8c0;
 
-  /* Semantic Status */
+  /* Semantic Status (Single Source of Truth: 7 Statuses) */
   --status-present-bg: #ecfdf5;
+  --status-present-bg-hover: #d1fae5;
   --status-present-text: #047857;
-  --status-present-border: #a7f3d0;
+  --status-present-border: #86efac;
+
+  --status-late-bg: #ffedd5;
+  --status-late-bg-hover: #fed7aa;
+  --status-late-text: #c2410c;
+  --status-late-border: #fdba74;
 
   --status-pending-bg: #fffbeb;
+  --status-pending-bg-hover: #fef3c7;
   --status-pending-text: #b45309;
-  --status-pending-border: #fde68a;
+  --status-pending-border: #d97706;
 
-  --status-leave-bg: #f8eeea;
-  --status-leave-text: #763936;
-  --status-leave-border: #e2c8c0;
+  --status-leave-bg: #eef2ff;
+  --status-leave-bg-hover: #e0e7ff;
+  --status-leave-text: #3730a3;
+  --status-leave-border: #c7d2fe;
 
-  --status-sick-bg: #fef2f2;
-  --status-sick-text: #b91c1c;
-  --status-sick-border: #fecaca;
+  --status-sick-bg: #fdf2f8;
+  --status-sick-bg-hover: #fce7f3;
+  --status-sick-text: #9d174d;
+  --status-sick-border: #f9a8d4;
+
+  --status-absent-bg: #fef2f2;
+  --status-absent-bg-hover: #fee2e2;
+  --status-absent-text: #b91c1c;
+  --status-absent-border: #fca5a5;
 
   --status-off-bg: #f1f5f9;
+  --status-off-bg-hover: #e2e8f0;
   --status-off-text: #475569;
   --status-off-border: #cbd5e1;
 

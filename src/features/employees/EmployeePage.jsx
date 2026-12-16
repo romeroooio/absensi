@@ -117,7 +117,7 @@ export default function EmployeePage({
               </div>
 
               <div className="toolbar-controls">
-                <label htmlFor="division-filter" style={{ fontSize: '13px', fontWeight: 600 }}>
+                <label htmlFor="division-filter" className="filter-label">
                   Divisi:
                 </label>
                 <select
@@ -135,7 +135,12 @@ export default function EmployeePage({
               </div>
             </div>
 
-            <div className="table-scroll employee-table-scroll">
+            <div
+              className="table-scroll employee-table-scroll"
+              role="region"
+              aria-label="Tabel daftar karyawan"
+              tabIndex={0}
+            >
               <table className="data-table employee-table">
                 <thead>
                   <tr>
@@ -151,8 +156,8 @@ export default function EmployeePage({
                   {employees.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="empty-state">
-                        Belum ada karyawan. Klik <strong>Tambah Karyawan</strong> untuk menambahkan
-                        data karyawan pertama.
+                        Belum ada karyawan. Tambahkan karyawan melalui tombol{' '}
+                        <strong>Tambah Karyawan</strong> di menu Persetujuan HR.
                       </td>
                     </tr>
                   ) : filteredEmployees.length === 0 ? (
@@ -179,7 +184,15 @@ export default function EmployeePage({
                         <tr
                           key={emp.id}
                           className="clickable-row"
+                          tabIndex={0}
                           onClick={() => setSelectedEmployeeId(emp.id)}
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedEmployeeId(emp.id);
+                            }
+                          }}
                         >
                           <td>
                             <div className="emp-cell">
@@ -193,25 +206,24 @@ export default function EmployeePage({
                                 </span>
                               </div>
                             </div>
+                            <div className="emp-mobile-status">
+                              <StatusBadge status={todayStatus.code} text={todayStatus.label} />
+                            </div>
                           </td>
                           <td>
                             <div>{emp.email || '-'}</div>
-                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                              {emp.phone || '-'}
-                            </div>
+                            <div className="table-submeta">{emp.phone || '-'}</div>
                           </td>
                           <td>{emp.workSchedule}</td>
                           <td>
                             <strong>{remainingLeave} hari</strong>
-                            <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                              dari {leaveQuota} hari
-                            </div>
+                            <div className="table-submeta">dari {leaveQuota} hari</div>
                           </td>
                           <td>
-                            <StatusBadge status={todayStatus.label} />
+                            <StatusBadge status={todayStatus.code} text={todayStatus.label} />
                           </td>
                           <td>
-                            <div style={{ display: 'flex', gap: '6px' }}>
+                            <div className="row-actions">
                               <button
                                 type="button"
                                 className="btn btn-sm"
@@ -230,7 +242,7 @@ export default function EmployeePage({
                                   openEditEmployeeModal(emp);
                                 }}
                               >
-                                Edit
+                                Ubah
                               </button>
                             </div>
                           </td>

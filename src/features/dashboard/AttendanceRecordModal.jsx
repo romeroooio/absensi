@@ -68,7 +68,7 @@ export default function AttendanceRecordModal({
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
       title="Catat Absensi"
-      subtitle="Pilih karyawan, tanggal, waktu, dan status absensi untuk disimpan ke database."
+      subtitle="Pilih karyawan, tanggal, waktu, dan status absensi untuk disimpan."
       footer={
         <>
           <button type="button" className="btn" onClick={onClose} disabled={isSubmitting}>
@@ -87,9 +87,8 @@ export default function AttendanceRecordModal({
     >
       <form id="attendance-record-form" onSubmit={handleSubmit} noValidate>
         {employees.length === 0 ? (
-          <div className="empty-state" style={{ padding: '18px' }}>
-            Belum ada karyawan. Tambahkan karyawan terlebih dahulu di menu Karyawan sebelum mencatat
-            absensi.
+          <div className="empty-state modal-empty-state">
+            Belum ada karyawan. Tambahkan karyawan terlebih dahulu sebelum mencatat absensi.
           </div>
         ) : (
           <>

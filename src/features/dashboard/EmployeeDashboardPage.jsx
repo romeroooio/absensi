@@ -14,6 +14,7 @@ import {
   EmployeesIcon,
   PlusIcon,
 } from '../../components/common/Icons.jsx';
+import StatusBadge from '../../components/common/StatusBadge.jsx';
 import LeaveRequestModal from '../employees/LeaveRequestModal.jsx';
 import AttendanceMatrix from './AttendanceMatrix.jsx';
 import EmployeeActivity from './EmployeeActivity.jsx';
@@ -153,8 +154,8 @@ export default function EmployeeDashboardPage({
         <article className="kpi-card">
           <div>
             <div className="kpi-label">Status Saya Hari Ini</div>
-            <div className="kpi-value" style={{ fontSize: '22px' }}>
-              {myTodayStatus.label}
+            <div className="kpi-value kpi-value--status">
+              <StatusBadge status={myTodayStatus.code} text={myTodayStatus.label} />
             </div>
             <div className="kpi-note">Check-in &amp; check-out via scan QR kantor</div>
           </div>

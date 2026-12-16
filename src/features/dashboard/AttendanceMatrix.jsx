@@ -6,6 +6,7 @@ import {
   getRecapPeriodDays,
 } from '../../services/attendanceService.js';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/common/Icons.jsx';
+import StatusBadge from '../../components/common/StatusBadge.jsx';
 
 const EMPLOYEE_COLUMN_WIDTH = 220;
 const DAY_COLUMN_WIDTH = 104;
@@ -369,12 +370,13 @@ export default function AttendanceMatrix({
         acc.present += 1;
         if (status.code === 'late') acc.late += 1;
       } else if (status.code === 'off') acc.off += 1;
-      else if (status.code === 'leave' || status.code === 'sick') acc.leaveSick += 1;
+      else if (status.code === 'leave') acc.leave += 1;
+      else if (status.code === 'sick') acc.sick += 1;
       else if (status.code === 'pending') acc.pending += 1;
       else if (status.code === 'absent') acc.absent += 1;
       return acc;
     },
-    { present: 0, late: 0, off: 0, leaveSick: 0, pending: 0, absent: 0 }
+    { present: 0, late: 0, off: 0, leave: 0, sick: 0, pending: 0, absent: 0 }
   );
 
   const mobileDayHasStatus =
@@ -495,36 +497,34 @@ export default function AttendanceMatrix({
               </div>
               <div className="matrix-mobile-summary-pills">
                 {mobileDayCounts.present > 0 && (
-                  <span className="matrix-mobile-stat matrix-mobile-stat--present">
-                    {mobileDayCounts.present} Hadir
-                    {mobileDayCounts.late > 0
-                      ? ` (termasuk ${mobileDayCounts.late} Terlambat)`
-                      : ''}
-                  </span>
+                  <StatusBadge
+                    status="present"
+                    text={`${mobileDayCounts.present} Hadir${
+                      mobileDayCounts.late > 0
+                        ? ` (termasuk ${mobileDayCounts.late} Terlambat)`
+                        : ''
+                    }`}
+                  />
                 )}
                 {mobileDayCounts.off > 0 && (
-                  <span className="matrix-mobile-stat matrix-mobile-stat--off">
-                    {mobileDayCounts.off} OFF
-                  </span>
+                  <StatusBadge status="off" text={`${mobileDayCounts.off} OFF`} />
                 )}
-                {mobileDayCounts.leaveSick > 0 && (
-                  <span className="matrix-mobile-stat matrix-mobile-stat--leave">
-                    {mobileDayCounts.leaveSick} Cuti/Sakit
-                  </span>
+                {mobileDayCounts.leave > 0 && (
+                  <StatusBadge status="leave" text={`${mobileDayCounts.leave} Cuti / Izin`} />
+                )}
+                {mobileDayCounts.sick > 0 && (
+                  <StatusBadge status="sick" text={`${mobileDayCounts.sick} Sakit`} />
                 )}
                 {mobileDayCounts.absent > 0 && (
-                  <span className="matrix-mobile-stat matrix-mobile-stat--sick">
-                    {mobileDayCounts.absent} Tidak Hadir
-                  </span>
+                  <StatusBadge status="absent" text={`${mobileDayCounts.absent} Tidak Hadir`} />
                 )}
                 {mobileDayCounts.pending > 0 && (
-                  <span className="matrix-mobile-stat matrix-mobile-stat--pending">
-                    {mobileDayCounts.pending} Menunggu
-                  </span>
+                  <StatusBadge status="pending" text={`${mobileDayCounts.pending} Menunggu`} />
                 )}
                 {mobileDayCounts.present === 0 &&
                   mobileDayCounts.off === 0 &&
-                  mobileDayCounts.leaveSick === 0 &&
+                  mobileDayCounts.leave === 0 &&
+                  mobileDayCounts.sick === 0 &&
                   mobileDayCounts.absent === 0 &&
                   mobileDayCounts.pending === 0 && (
                     <span className="matrix-mobile-stat matrix-mobile-stat--empty">
@@ -558,10 +558,7 @@ export default function AttendanceMatrix({
                           —
                         </span>
                       ) : (
-                        <span className={`matrix-mobile-badge matrix-mobile-badge--${status.code}`}>
-                          <StatusDoodleIcon code={status.code} />
-                          <span>{status.label}</span>
-                        </span>
+                        <StatusBadge status={status.code} text={status.label} />
                       )}
                     </div>
                   </div>
@@ -670,7 +667,7 @@ export default function AttendanceMatrix({
       <div className="matrix-legend" aria-label="Keterangan status">
         <span className="legend-item">
           <span className="matrix-legend-swatch matrix-legend-swatch--present" aria-hidden="true" />
-          <span>Hadir (termasuk Terlambat)</span>
+          <span>Hadir</span>
         </span>
         <span className="legend-item">
           <span className="matrix-legend-swatch matrix-legend-swatch--late" aria-hidden="true" />

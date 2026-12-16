@@ -94,53 +94,65 @@ export default function LeaveRequestModal({
     >
       <form id="leave-request-form" onSubmit={handleSubmit} noValidate>
         {employees.length === 0 ? (
-          <div className="empty-state" style={{ padding: '18px' }}>
+          <div className="empty-state modal-empty-state">
             Belum ada karyawan. Tambahkan karyawan terlebih dahulu sebelum mengajukan cuti atau izin
             sakit.
           </div>
         ) : (
           <>
-            <div className="form-field">
-              <label htmlFor="req-employee-select">Karyawan</label>
-              <select
-                id="req-employee-select"
-                value={employeeId}
-                onChange={(e) => handleEmployeeChange(e.target.value)}
-              >
-                {employees.map((emp) => (
-                  <option key={emp.id} value={emp.id}>
-                    {emp.name} — {emp.division}
-                  </option>
-                ))}
-              </select>
-              {errors.employeeId && <div className="field-error">{errors.employeeId}</div>}
-            </div>
-
-            <div className="form-row-2">
-              <div className="form-field">
-                <label htmlFor="req-employee-name">Nama Lengkap</label>
-                <input
-                  id="req-employee-name"
-                  type="text"
-                  value={employeeName}
-                  onChange={(e) => {
-                    setEmployeeName(e.target.value);
-                    setErrors((prev) => ({ ...prev, employeeName: undefined }));
-                  }}
-                />
-                {errors.employeeName && <div className="field-error">{errors.employeeName}</div>}
+            {employees.length === 1 ? (
+              <div className="modal-info-card modal-info-card--muted modal-info-card--spaced">
+                <span className="modal-info-label">Karyawan</span>
+                <span className="modal-info-value">{employeeName}</span>
+                <span className="modal-info-meta">{division || 'Umum'}</span>
               </div>
+            ) : (
+              <>
+                <div className="form-field">
+                  <label htmlFor="req-employee-select">Karyawan</label>
+                  <select
+                    id="req-employee-select"
+                    value={employeeId}
+                    onChange={(e) => handleEmployeeChange(e.target.value)}
+                  >
+                    {employees.map((emp) => (
+                      <option key={emp.id} value={emp.id}>
+                        {emp.name} — {emp.division}
+                      </option>
+                    ))}
+                  </select>
+                  {errors.employeeId && <div className="field-error">{errors.employeeId}</div>}
+                </div>
 
-              <div className="form-field">
-                <label htmlFor="req-division">Divisi</label>
-                <input
-                  id="req-division"
-                  type="text"
-                  value={division}
-                  onChange={(e) => setDivision(e.target.value)}
-                />
-              </div>
-            </div>
+                <div className="form-row-2">
+                  <div className="form-field">
+                    <label htmlFor="req-employee-name">Nama Lengkap</label>
+                    <input
+                      id="req-employee-name"
+                      type="text"
+                      value={employeeName}
+                      onChange={(e) => {
+                        setEmployeeName(e.target.value);
+                        setErrors((prev) => ({ ...prev, employeeName: undefined }));
+                      }}
+                    />
+                    {errors.employeeName && (
+                      <div className="field-error">{errors.employeeName}</div>
+                    )}
+                  </div>
+
+                  <div className="form-field">
+                    <label htmlFor="req-division">Divisi</label>
+                    <input
+                      id="req-division"
+                      type="text"
+                      value={division}
+                      onChange={(e) => setDivision(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="form-field">
               <label htmlFor="req-type">Jenis Pengajuan</label>

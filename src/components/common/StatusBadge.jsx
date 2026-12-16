@@ -4,19 +4,21 @@ export default function StatusBadge({ status, text }) {
 
   if (status === 'Hadir' || status === 'Disetujui' || status === 'present' || status === 'approved') {
     variant = 'approved';
-  } else if (status === 'Menunggu' || status === 'Terlambat' || status === 'pending') {
+  } else if (status === 'Terlambat' || status === 'late') {
+    variant = 'late';
+  } else if (status === 'Menunggu' || status === 'pending') {
     variant = 'pending';
   } else if (status === 'Cuti' || status === 'Izin' || status === 'leave') {
     variant = 'leave';
+  } else if (status === 'Izin Sakit' || status === 'Sakit' || status === 'sick') {
+    variant = 'sick';
   } else if (
-    status === 'Izin Sakit' ||
-    status === 'Sakit' ||
     status === 'Ditolak' ||
     status === 'Tidak Hadir' ||
-    status === 'sick' ||
+    status === 'absent' ||
     status === 'rejected'
   ) {
-    variant = 'rejected';
+    variant = 'absent';
   } else if (
     status === 'Belum Absen' ||
     status === 'Belum Dicatat' ||

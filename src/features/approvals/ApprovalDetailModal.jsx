@@ -84,23 +84,11 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
         )
       }
     >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'center',
-            padding: '12px 14px',
-            borderRadius: '12px',
-            background: 'var(--bg-shell)',
-            border: '1px solid var(--border-subtle)',
-          }}
-        >
+      <div className="modal-stack">
+        <div className="modal-info-card modal-info-card--muted modal-info-card--row">
           <div>
-            <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-              Jenis Pengajuan
-            </span>
-            <strong style={{ fontSize: '15px' }}>{request.type}</strong>
+            <span className="modal-info-label">Jenis Pengajuan</span>
+            <span className="modal-info-value modal-info-value--lg">{request.type}</span>
           </div>
           <StatusBadge status={request.status} />
         </div>
@@ -120,35 +108,19 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
             )}
 
             <div className="form-row-2">
-              <div
-                style={{
-                  padding: '12px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-                  Perangkat Terdaftar Sebelumnya
-                </span>
-                <strong style={{ fontSize: '13.5px' }}>
+              <div className="modal-info-card">
+                <span className="modal-info-label">Perangkat Terdaftar Sebelumnya</span>
+                <span className="modal-info-value">
                   {request.currentDeviceLabel || 'Belum terdaftar'}
-                </strong>
+                </span>
               </div>
 
-              <div
-                style={{
-                  padding: '12px',
-                  borderRadius: '10px',
-                  border: '1px solid var(--border-subtle)',
-                }}
-              >
-                <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-                  Perangkat Baru yang Mengajukan
-                </span>
-                <strong style={{ fontSize: '13.5px' }}>
+              <div className="modal-info-card">
+                <span className="modal-info-label">Perangkat Baru yang Mengajukan</span>
+                <span className="modal-info-value">
                   {request.requestedDeviceLabel || '-'}
-                </strong>
-                <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
+                </span>
+                <div className="modal-info-meta">
                   Diajukan: {formatShortDateId(request.submittedAt)}
                 </div>
               </div>
@@ -156,58 +128,29 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
           </>
         ) : (
           <div className="form-row-2">
-            <div
-              style={{
-                padding: '12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-                Tanggal / Durasi
-              </span>
-              <strong style={{ fontSize: '13.5px' }}>{dateRangeText}</strong>
-              <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '2px' }}>
-                Durasi: {duration} hari
-              </div>
+            <div className="modal-info-card">
+              <span className="modal-info-label">Tanggal / Durasi</span>
+              <span className="modal-info-value">{dateRangeText}</span>
+              <div className="modal-info-meta">Durasi: {duration} hari</div>
             </div>
 
-            <div
-              style={{
-                padding: '12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-                Tanggal Pengajuan
-              </span>
-              <strong style={{ fontSize: '13.5px' }}>{formatShortDateId(request.submittedAt)}</strong>
+            <div className="modal-info-card">
+              <span className="modal-info-label">Tanggal Pengajuan</span>
+              <span className="modal-info-value">{formatShortDateId(request.submittedAt)}</span>
             </div>
           </div>
         )}
 
-        <div
-          style={{
-            padding: '12px',
-            borderRadius: '10px',
-            border: '1px solid var(--border-subtle)',
-            background: 'var(--bg-shell)',
-          }}
-        >
-          <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-            Keterangan Karyawan
-          </span>
-          <p style={{ marginTop: '4px', fontSize: '13.5px' }}>{request.reason}</p>
+        <div className="modal-info-card modal-info-card--muted">
+          <span className="modal-info-label">Keterangan Karyawan</span>
+          <p className="modal-info-text">{request.reason}</p>
         </div>
 
         {request.status === 'Menunggu' ? (
-          <div className="form-field" style={{ marginBottom: 0 }}>
+          <div className="form-field approval-note-field">
             <label htmlFor="approval-note">
               Catatan / Alasan Keputusan{' '}
-              <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}>
-                (wajib diisi jika menolak)
-              </span>
+              <span className="label-optional">(wajib diisi jika menolak)</span>
             </label>
             <textarea
               id="approval-note"
@@ -218,21 +161,17 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
                 setError('');
               }}
             />
-            {error && <div className="field-error">{error}</div>}
+            {error && (
+              <div className="field-error" role="alert">
+                {error}
+              </div>
+            )}
           </div>
         ) : (
           request.decisionNote && (
-            <div
-              style={{
-                padding: '12px',
-                borderRadius: '10px',
-                border: '1px solid var(--border-subtle)',
-              }}
-            >
-              <span style={{ fontSize: '12px', color: 'var(--text-muted)', display: 'block' }}>
-                Catatan HR
-              </span>
-              <p style={{ marginTop: '4px', fontSize: '13.5px' }}>{request.decisionNote}</p>
+            <div className="modal-info-card">
+              <span className="modal-info-label">Catatan HR</span>
+              <p className="modal-info-text">{request.decisionNote}</p>
             </div>
           )
         )}

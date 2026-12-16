@@ -14,6 +14,12 @@ import OfficeLocationModal from './OfficeLocationModal.jsx';
 
 const TABS = ['Menunggu', 'Disetujui', 'Ditolak'];
 
+const KIND_FILTERS = [
+  { value: 'all', label: 'Semua' },
+  { value: 'leave', label: 'Cuti & Izin' },
+  { value: 'device', label: 'Perangkat' },
+];
+
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const ID_MONTHS_UPPER = [
   'JANUARI',
@@ -386,6 +392,7 @@ export default function ApprovalsPage({
   onUpdateOfficeLocation,
 }) {
   const [activeTab, setActiveTab] = useState('Menunggu');
+  const [kindFilter, setKindFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [isEmployeeFormOpen, setIsEmployeeFormOpen] = useState(false);
@@ -407,6 +414,7 @@ export default function ApprovalsPage({
 
   const filteredRequests = allRequests.filter((req) => {
     const matchesTab = req.status === activeTab;
+    const matchesKind = kindFilter === 'all' || req.kind === kindFilter;
     const q = searchQuery.trim().toLowerCase();
     const matchesSearch =
       !q ||
@@ -415,8 +423,15 @@ export default function ApprovalsPage({
       req.division.toLowerCase().includes(q) ||
       String(req.requestedDeviceLabel || '').toLowerCase().includes(q) ||
       String(req.conflictEmployeeName || '').toLowerCase().includes(q);
-    return matchesTab && matchesSearch;
+    return matchesTab && matchesKind && matchesSearch;
   });
+
+  const emptyRequestMessage =
+    allRequests.length === 0
+      ? 'Belum ada pengajuan cuti, izin sakit, atau izin perangkat.'
+      : searchQuery.trim() || kindFilter !== 'all'
+        ? 'Tidak ada pengajuan yang sesuai dengan filter.'
+        : `Belum ada pengajuan dengan status ${activeTab}.`;
 
   const selectedRequest = allRequests.find((r) => r.id === selectedRequestId) || null;
 
@@ -504,21 +519,37 @@ export default function ApprovalsPage({
       </div>
 
       <section className="panel" aria-label="Daftar pengajuan persetujuan HR">
-        <div className="filter-bar">
-          <div className="tabs-bar" role="tablist" aria-label="Filter status pengajuan">
-            {TABS.map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === tab}
-                className={`tab-btn ${activeTab === tab ? 'active' : ''}`}
-                onClick={() => setActiveTab(tab)}
-              >
-                <span>{tab}</span>
-                <span className="nav-pill-count">{counts[tab]}</span>
-              </button>
-            ))}
+        <div className="filter-bar approvals-filter-bar">
+          <div className="approvals-filter-group">
+            <div className="tabs-bar" role="tablist" aria-label="Filter status pengajuan">
+              {TABS.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab}
+                  className={`tab-btn ${activeTab === tab ? 'active' : ''}`}
+                  onClick={() => setActiveTab(tab)}
+                >
+                  <span>{tab}</span>
+                  <span className="nav-pill-count">{counts[tab]}</span>
+                </button>
+              ))}
+            </div>
+
+            <div className="kind-tabs" role="group" aria-label="Filter jenis pengajuan">
+              {KIND_FILTERS.map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  className={`kind-tab${kindFilter === item.value ? ' active' : ''}`}
+                  aria-pressed={kindFilter === item.value}
+                  onClick={() => setKindFilter(item.value)}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <div className="search-box">
@@ -533,7 +564,12 @@ export default function ApprovalsPage({
           </div>
         </div>
 
-        <div className="table-scroll">
+        <div
+          className="table-scroll"
+          role="region"
+          aria-label="Tabel daftar pengajuan"
+          tabIndex={0}
+        >
           <table className="data-table">
             <thead>
               <tr>
@@ -548,9 +584,7 @@ export default function ApprovalsPage({
               {filteredRequests.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="empty-state">
-                    {allRequests.length === 0
-                      ? 'Belum ada pengajuan cuti, izin sakit, atau izin perangkat.'
-                      : `Belum ada pengajuan dengan status ${activeTab}.`}
+                    {emptyRequestMessage}
                   </td>
                 </tr>
               ) : (
@@ -583,7 +617,7 @@ export default function ApprovalsPage({
                       </td>
                       <td>
                         <div>{dateLabel}</div>
-                        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
+                        <div className="table-submeta">
                           {isDevice ? req.requestedDeviceLabel : `${duration} hari`}
                         </div>
                       </td>
@@ -594,6 +628,7 @@ export default function ApprovalsPage({
                         <button
                           type="button"
                           className="btn btn-sm btn-primary"
+                          aria-label={`Tinjau pengajuan ${req.employeeName}`}
                           onClick={() => setSelectedRequestId(req.id)}
                         >
                           Tinjau

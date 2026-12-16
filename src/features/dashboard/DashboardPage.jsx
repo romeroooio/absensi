@@ -22,7 +22,6 @@ export default function DashboardPage({
   attendanceRecords,
   requests,
   onSaveAttendance,
-  onNavigate,
 }) {
   const todayIso = getTodayIso();
   const [periodStartDate, setPeriodStartDate] = useState(() =>
@@ -59,31 +58,23 @@ export default function DashboardPage({
     { present: 0, notYet: 0, onLeave: 0 }
   );
 
-  const pendingRequestsCount = requests.filter((r) => r.status === 'Menunggu').length;
-
   return (
     <>
       <div className="page-header">
         <div>
           <h1>Dashboard Absensi</h1>
-          <p>
-            {formatFullDateId(todayIso)} · Ringkasan kehadiran tim &amp; tersinkron dengan Supabase
+          <p className="tabular-nums">
+            {formatFullDateId(todayIso)} · Ringkasan kehadiran tim hari ini
           </p>
         </div>
         <div className="page-header-actions">
           <button
             type="button"
-            className="btn"
+            className="btn btn-primary"
             onClick={() => setIsAttendanceModalOpen(true)}
           >
             <PlusIcon />
             <span>Catat Absensi</span>
-          </button>
-          <button type="button" className="btn" onClick={() => onNavigate('employees')}>
-            Buka Direktori Karyawan
-          </button>
-          <button type="button" className="btn btn-primary" onClick={() => onNavigate('approvals')}>
-            Tinjau Pengajuan ({pendingRequestsCount})
           </button>
         </div>
       </div>
@@ -93,12 +84,9 @@ export default function DashboardPage({
           <div>
             <div className="kpi-label">Sudah Absen</div>
             <div className="kpi-value">
-              {stats.present}{' '}
-              <span style={{ fontSize: '15px', color: 'var(--text-muted)' }}>
-                / {employees.length}
-              </span>
+              {stats.present} <span className="kpi-fraction">/ {employees.length}</span>
             </div>
-            <div className="kpi-note">Tersinkron ke database</div>
+            <div className="kpi-note">Tercatat hadir hari ini</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <CheckCircleIcon />
@@ -109,10 +97,7 @@ export default function DashboardPage({
           <div>
             <div className="kpi-label">Belum Absen</div>
             <div className="kpi-value">
-              {stats.notYet}{' '}
-              <span style={{ fontSize: '15px', color: 'var(--text-muted)' }}>
-                / {employees.length}
-              </span>
+              {stats.notYet} <span className="kpi-fraction">/ {employees.length}</span>
             </div>
             <div className="kpi-note">Belum tercatat hari ini</div>
           </div>

@@ -539,7 +539,7 @@ export default function App() {
               Variabel lingkungan Supabase belum diisi atau tidak valid
             </p>
             {supabaseConfigError && (
-              <p style={{ fontSize: '13px', color: 'var(--status-sick-text)', lineHeight: 1.5 }}>
+              <p style={{ fontSize: '13px', color: 'var(--status-absent-text)', lineHeight: 1.5 }}>
                 {supabaseConfigError}
               </p>
             )}
@@ -649,7 +649,7 @@ export default function App() {
 
           <div className="absen-summary-box">
             {dataError ? (
-              <p style={{ fontSize: '13px', color: 'var(--status-sick-text)', lineHeight: 1.55 }}>
+              <p style={{ fontSize: '13px', color: 'var(--status-absent-text)', lineHeight: 1.55 }}>
                 <strong>Gagal membaca profil akun:</strong> {dataError}
                 <br />
                 Pastikan skema SQL <code>supabase/schema.sql</code> sudah dijalankan dan key pada{' '}
@@ -714,9 +714,9 @@ export default function App() {
           role="alert"
           className="panel"
           style={{
-            borderColor: 'var(--status-sick-border)',
-            background: 'var(--status-sick-bg)',
-            color: 'var(--status-sick-text)',
+            borderColor: 'var(--status-absent-border)',
+            background: 'var(--status-absent-bg)',
+            color: 'var(--status-absent-text)',
             fontSize: '13px',
           }}
         >

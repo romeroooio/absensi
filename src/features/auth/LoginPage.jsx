@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import './login.css';
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const MONTH_FORMATTER = new Intl.DateTimeFormat('en-GB', { month: 'long' });
-const FULL_DATE_FORMATTER = new Intl.DateTimeFormat('en-GB', {
+const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const MONTH_FORMATTER = new Intl.DateTimeFormat('id-ID', { month: 'long' });
+const FULL_DATE_FORMATTER = new Intl.DateTimeFormat('id-ID', {
   weekday: 'long',
   day: 'numeric',
   month: 'long',
@@ -94,10 +94,10 @@ function CalendarIllustration() {
   };
 
   return (
-    <div className="calendar-card" role="group" aria-label="Attendance calendar">
+    <div className="calendar-card" role="group" aria-label="Kalender absensi">
       <div className="calendar-card__header">
         <div>
-          <p className="calendar-card__kicker">Select a date</p>
+          <p className="calendar-card__kicker">Pilih tanggal</p>
           <h2 className="calendar-card__month" aria-live="polite">
             {MONTH_FORMATTER.format(viewDate)} {year}
           </h2>
@@ -108,7 +108,7 @@ function CalendarIllustration() {
             type="button"
             className="calendar-card__nav-button"
             onClick={() => changeMonth(-1)}
-            aria-label="Previous month"
+            aria-label="Bulan sebelumnya"
           >
             <ChevronIcon direction="left" />
           </button>
@@ -116,7 +116,7 @@ function CalendarIllustration() {
             type="button"
             className="calendar-card__nav-button"
             onClick={() => changeMonth(1)}
-            aria-label="Next month"
+            aria-label="Bulan berikutnya"
           >
             <ChevronIcon direction="right" />
           </button>
@@ -169,7 +169,7 @@ function CalendarIllustration() {
       <div className="calendar-card__footer">
         <span className="calendar-card__dot" aria-hidden="true" />
         <div>
-          <span className="calendar-card__footer-label">Selected date</span>
+          <span className="calendar-card__footer-label">Tanggal dipilih</span>
           <p className="calendar-card__footer-date" aria-live="polite">
             {FULL_DATE_FORMATTER.format(selectedDate)}
           </p>
@@ -186,7 +186,7 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
 
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = 'Sign in — GSU Absensi';
+    document.title = 'Masuk — GSU Absensi';
     return () => {
       document.title = previousTitle;
     };
@@ -224,9 +224,9 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
 
           <div className="login-form-wrap">
             <div className="login-heading">
-              <h1 id="login-title">Welcome back</h1>
+              <h1 id="login-title">Selamat datang</h1>
               <p className="login-subtitle">
-                Sign in to continue to your attendance workspace.
+                Masuk untuk melanjutkan ke ruang kerja absensi Anda.
               </p>
             </div>
 
@@ -238,7 +238,7 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                   name="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="name@company.com"
+                  placeholder="nama@perusahaan.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   required
@@ -253,7 +253,7 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                     name="password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
-                    placeholder="Enter your password"
+                    placeholder="Masukkan password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
@@ -262,7 +262,9 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                     type="button"
                     className="login-eye"
                     onClick={() => setShowPassword((value) => !value)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-label={
+                      showPassword ? 'Sembunyikan password' : 'Tampilkan password'
+                    }
                     aria-pressed={showPassword}
                   >
                     <EyeIcon hidden={showPassword} />
@@ -271,18 +273,7 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
               </div>
 
               {errorMessage && (
-                <div
-                  role="alert"
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    background: 'var(--status-sick-bg)',
-                    border: '1px solid var(--status-sick-border)',
-                    color: 'var(--status-sick-text)',
-                    fontSize: '13px',
-                    fontWeight: 500,
-                  }}
-                >
+                <div className="login-error" role="alert">
                   {errorMessage}
                 </div>
               )}
@@ -292,19 +283,18 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                 className={`login-submit${isSubmitting ? ' btn--loading' : ''}`}
                 disabled={isSubmitting}
               >
-                {isSubmitting ? 'Memproses...' : 'Continue'}
+                {isSubmitting ? 'Memproses...' : 'Masuk'}
               </button>
             </form>
           </div>
 
           <p className="login-legal">
-            By continuing, you agree to our{' '}
-            <a href="#terms">Terms of Service</a> and{' '}
-            <a href="#privacy">Privacy Policy</a>.
+            Gunakan akun karyawan yang terdaftar. Hubungi Manajer/HR bila mengalami
+            kendala masuk.
           </p>
         </section>
 
-        <aside className="login-panel login-panel--visual" aria-label="Calendar preview">
+        <aside className="login-panel login-panel--visual" aria-label="Pratinjau kalender">
           <span className="login-visual__ring login-visual__ring--lg" aria-hidden="true" />
           <span className="login-visual__ring login-visual__ring--sm" aria-hidden="true" />
           <span className="login-visual__dots" aria-hidden="true" />

@@ -49,15 +49,14 @@ export default function EmployeeProfile({
   const selectedDay = summary.calendarDays.find((item) => item.iso === selectedDayIso) || null;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+    <div className="profile-page">
       <div className="page-header">
         <div>
           {onBack && (
             <button
               type="button"
-              className="btn btn-sm"
+              className="btn btn-sm profile-back-btn"
               onClick={onBack}
-              style={{ marginBottom: '10px' }}
             >
               <ChevronLeftIcon />
               <span>Kembali ke Daftar Karyawan</span>
@@ -87,7 +86,7 @@ export default function EmployeeProfile({
           </select>
           {onEditProfile && (
             <button type="button" className="btn" onClick={onEditProfile}>
-              <span>Edit Profil</span>
+              <span>Ubah Profil</span>
             </button>
           )}
           {onOpenAttendanceModal && (
@@ -115,79 +114,50 @@ export default function EmployeeProfile({
 
       <div className="profile-grid">
         <aside className="panel" aria-label="Informasi karyawan dan riwayat pengajuan">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '16px' }}>
-            <div
-              className="avatar-circle"
-              style={{ width: '48px', height: '48px', fontSize: '15px' }}
-              aria-hidden="true"
-            >
+          <div className="profile-intro">
+            <div className="avatar-circle profile-intro-avatar" aria-hidden="true">
               {employee.initials}
             </div>
             <div>
-              <strong style={{ fontSize: '16px', display: 'block' }}>{employee.name}</strong>
-              <span style={{ fontSize: '13px', color: 'var(--text-muted)' }}>{employee.role}</span>
+              <strong>{employee.name}</strong>
+              <span>{employee.role}</span>
             </div>
           </div>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '13px' }}>
+          <div className="profile-info-list">
             <div>
-              <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '12px' }}>
-                Email
-              </span>
+              <span>Email</span>
               <strong>{employee.email || '-'}</strong>
             </div>
             <div>
-              <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '12px' }}>
-                Telepon
-              </span>
+              <span>Telepon</span>
               <strong>{employee.phone || '-'}</strong>
             </div>
             <div>
-              <span style={{ color: 'var(--text-muted)', display: 'block', fontSize: '12px' }}>
-                Jadwal Kerja Mingguan
-              </span>
+              <span>Jadwal Kerja Mingguan</span>
               <strong>{employee.workSchedule}</strong>
             </div>
           </div>
 
-          <hr style={{ border: 0, borderTop: '1px solid var(--border-subtle)', margin: '18px 0' }} />
+          <hr className="profile-divider" />
 
-          <h3 style={{ fontSize: '15px', marginBottom: '10px' }}>Riwayat Pengajuan</h3>
+          <h3 className="profile-section-title">Riwayat Pengajuan</h3>
           {employeeRequests.length === 0 ? (
-            <p style={{ fontSize: '13px', color: 'var(--text-muted)' }}>
-              Belum ada pengajuan cuti atau izin sakit.
-            </p>
+            <p className="profile-empty-note">Belum ada pengajuan cuti atau izin sakit.</p>
           ) : (
             <div className="event-list">
               {employeeRequests.map((req) => (
-                <div
-                  key={req.id}
-                  style={{
-                    padding: '10px 12px',
-                    borderRadius: '10px',
-                    border: '1px solid var(--border-subtle)',
-                    background: 'var(--bg-shell)',
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: '8px',
-                    }}
-                  >
-                    <strong style={{ fontSize: '13px' }}>{req.type}</strong>
+                <div key={req.id} className="profile-request-item">
+                  <div className="profile-request-head">
+                    <strong>{req.type}</strong>
                     <StatusBadge status={req.status} />
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-muted)', marginTop: '4px' }}>
+                  <div className="profile-request-date tabular-nums">
                     {req.startDate === req.endDate
                       ? formatShortDateId(req.startDate)
                       : `${formatShortDateId(req.startDate)} – ${formatShortDateId(req.endDate)}`}
                   </div>
-                  <div style={{ fontSize: '12px', color: 'var(--text-secondary)', marginTop: '4px' }}>
-                    {req.reason}
-                  </div>
+                  <div className="profile-request-reason">{req.reason}</div>
                 </div>
               ))}
             </div>
@@ -210,7 +180,7 @@ export default function EmployeeProfile({
             </div>
           </div>
 
-          <div className="panel-header" style={{ marginBottom: '12px' }}>
+          <div className="panel-header profile-calendar-header">
             <div>
               <h2>Kalender Rincian Status Harian</h2>
               <p>Menampilkan status harian tercatat untuk {monthCfg.label}</p>
@@ -240,9 +210,6 @@ export default function EmployeeProfile({
                 aria-pressed={selectedDayIso === item.iso}
               >
                 <span className="calendar-day-num">{item.day}</span>
-                <span className={`calendar-day-status matrix-cell--${item.status.code}`}>
-                  {item.status.label}
-                </span>
               </button>
             ))}
           </div>
@@ -250,7 +217,7 @@ export default function EmployeeProfile({
           {selectedDay && (
             <div className="calendar-mobile-detail" role="status" aria-live="polite">
               <span>{formatFullDateId(selectedDay.iso)}</span>
-              <StatusBadge status={selectedDay.status.label} />
+              <StatusBadge status={selectedDay.status.code} text={selectedDay.status.label} />
             </div>
           )}
 
@@ -262,6 +229,10 @@ export default function EmployeeProfile({
             <span className="legend-item">
               <span className="legend-swatch calendar-legend-swatch--present" />
               Hadir
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch calendar-legend-swatch--late" />
+              Terlambat
             </span>
             <span className="legend-item">
               <span className="legend-swatch calendar-legend-swatch--off" />
@@ -278,6 +249,10 @@ export default function EmployeeProfile({
             <span className="legend-item">
               <span className="legend-swatch calendar-legend-swatch--sick" />
               Sakit
+            </span>
+            <span className="legend-item">
+              <span className="legend-swatch calendar-legend-swatch--absent" />
+              Tidak Hadir
             </span>
           </div>
         </section>
