@@ -67,8 +67,8 @@ Pastikan ketiga checklist lingkungan (**Production**, **Preview**, dan **Develop
 ## Langkah 5 — Klik Deploy & Catat Link Publik
 
 1. Klik tombol **Deploy** dan tunggu proses build selesai (biasanya sekitar 30–60 detik).
-2. Setelah muncul layar sukses, klik **Visit** atau salin domain publiknya, misalnya:
-   - `https://gsu-absensi.vercel.app` (nama domain menyesuaikan project kamu).
+2. Setelah muncul layar sukses, klik **Visit** atau salin domain publiknya, yaitu:
+   - `https://absensi-psi-nine.vercel.app` (atau nama domain lain jika kamu membuat project terpisah).
 
 ---
 
@@ -78,9 +78,9 @@ Agar sesi login dan redirect autentikasi berjalan mulus di domain Vercel:
 
 1. Buka **Supabase Dashboard** → pilih project kamu.
 2. Masuk ke menu **Authentication** → **URL Configuration**.
-3. Pada **Site URL**, ganti menjadi link Vercel kamu (contoh: `https://gsu-absensi.vercel.app`).
+3. Pada **Site URL**, ganti menjadi link Vercel kamu (misalnya: `https://absensi-psi-nine.vercel.app`).
 4. Pada **Redirect URLs**, klik **Add URL** dan tambahkan:
-   - `https://gsu-absensi.vercel.app/**`
+   - `https://absensi-psi-nine.vercel.app/**`
 5. Klik **Save**.
 
 ---
@@ -90,33 +90,33 @@ Agar sesi login dan redirect autentikasi berjalan mulus di domain Vercel:
 Uji langsung di link Vercel untuk memastikan seluruh alur berjalan normal:
 
 1. **Dashboard Manajer / HR (di Laptop)**:
-   - Buka `https://<link-vercel-kamu>`.
+   - Buka `https://absensi-psi-nine.vercel.app` (sesuaikan jika memakai domain lain).
    - Login dengan akun role `manager`.
-   - Coba navigasi sidebar kiri, tombol **Hari ini** di **Rekap Kehadiran & Jadwal**, serta **Ekspor .xls** di menu **Persetujuan HR**.
+   - Coba navigasi atas (Topbar), tombol **Hari ini** di **Rekap Kehadiran & Jadwal**, serta **Ekspor .xls** di menu **Persetujuan HR**.
 2. **Tambah Karyawan + Akun Login**:
    - Buka **Karyawan** (atau **Persetujuan HR**) → klik **+ Tambah Karyawan** → centang **Sekalian buat akun login untuk karyawan ini** → simpan dan pastikan berhasil tanpa error.
 3. **Absensi QR (di HP dengan paket data / 4G, di luar Wi-Fi laptop)**:
-   - Buka `https://<link-vercel-kamu>/absen?kantor=semat` di browser HP (Chrome / Safari).
+   - Buka `https://absensi-psi-nine.vercel.app/absen?kantor=semat` di browser HP (Chrome / Safari).
    - Login pertama kali dengan akun **Karyawan** → pilih shift → klik **Check-in**.
-   - Periksa layar laptop: status karyawan di **Rekap Kehadiran & Jadwal** harus langsung berubah menjadi **Hadir** secara real-time.
+   - Periksa layar laptop: status karyawan di **Rekap Kehadiran & Jadwal** harus langsung berubah menjadi **Hadir** atau **Terlambat** secara real-time.
    - Tutup tab di HP lalu buka ulang `/absen?kantor=semat` → pastikan sistem langsung mengenali nama karyawan tanpa perlu login ulang.
 
 ---
 
-## Langkah 8 — Buat Ulang QR Code untuk 6 Kantor Resmi
+## Langkah 8 — QR Code untuk 6 Kantor Resmi
 
-QR lokal (`http://192.168.x.x:5173/...`) hanya berlaku untuk Wi-Fi lokal laptop. Setelah link Vercel aktif, buat ulang QR Code permanen yang mengarah ke domain Vercel untuk masing-masing kantor resmi:
+QR lokal (`http://192.168.x.x:5173/...`) hanya berlaku untuk Wi-Fi lokal laptop. Untuk produksi, QR Code permanen mengarah ke domain Vercel (`https://absensi-psi-nine.vercel.app`) untuk masing-masing kantor resmi:
 
 | Kantor | URL Tujuan QR |
 | :--- | :--- |
-| Tanah Lot 1 | `https://<link-vercel-kamu>/absen?kantor=tanah-lot-1` |
-| Tanah Lot 2 | `https://<link-vercel-kamu>/absen?kantor=tanah-lot-2` |
-| Sanur | `https://<link-vercel-kamu>/absen?kantor=sanur` |
-| Tanjung Benoa | `https://<link-vercel-kamu>/absen?kantor=tanjung-benoa` |
-| KS Square | `https://<link-vercel-kamu>/absen?kantor=ks-square` |
-| Semat | `https://<link-vercel-kamu>/absen?kantor=semat` |
+| Tanah Lot 1 | `https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-1` |
+| Tanah Lot 2 | `https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-2` |
+| Sanur | `https://absensi-psi-nine.vercel.app/absen?kantor=sanur` |
+| Tanjung Benoa | `https://absensi-psi-nine.vercel.app/absen?kantor=tanjung-benoa` |
+| KS Square | `https://absensi-psi-nine.vercel.app/absen?kantor=ks-square` |
+| Semat | `https://absensi-psi-nine.vercel.app/absen?kantor=semat` |
 
-> Begitu link Vercel kamu sudah aktif, kirimkan link tersebut ke chat agar ke-6 file PNG QR barunya bisa langsung digenerate dan siap cetak.
+> Ke-6 file PNG QR siap cetak sudah tersedia di folder `assets/qr/` (`qr-absen-tanah-lot-1.png`, `qr-absen-tanah-lot-2.png`, `qr-absen-sanur.png`, `qr-absen-tanjung-benoa.png`, `qr-absen-ks-square.png`, dan `qr-absen-semat.png`).
 
 ---
 
