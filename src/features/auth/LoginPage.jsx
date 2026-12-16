@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './login.css';
 
 const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -59,13 +59,35 @@ function EyeIcon({ hidden = false }) {
 }
 
 function CalendarIllustration() {
-  const today = useMemo(() => new Date(), []);
+  const [today, setToday] = useState(() => new Date());
   const [viewDate, setViewDate] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1)
   );
   const [selectedDate, setSelectedDate] = useState(
-    () => new Date(today.getFullYear(), today.getMonth(), 18)
+    () => new Date(today.getFullYear(), today.getMonth(), today.getDate())
   );
+  const hasManualSelectionRef = useRef(false);
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const now = new Date();
+      setToday((prev) => {
+        if (
+          prev.getFullYear() === now.getFullYear() &&
+          prev.getMonth() === now.getMonth() &&
+          prev.getDate() === now.getDate()
+        ) {
+          return prev;
+        }
+        if (!hasManualSelectionRef.current) {
+          setViewDate(new Date(now.getFullYear(), now.getMonth(), 1));
+          setSelectedDate(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
+        }
+        return now;
+      });
+    }, 30000);
+    return () => clearInterval(timer);
+  }, []);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -86,11 +108,22 @@ function CalendarIllustration() {
   const changeMonth = (step) => {
     const nextMonth = new Date(year, month + step, 1);
     setViewDate(nextMonth);
-    setSelectedDate(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 1));
+    const isCurrentMonth =
+      nextMonth.getFullYear() === today.getFullYear() &&
+      nextMonth.getMonth() === today.getMonth();
+    if (isCurrentMonth) {
+      hasManualSelectionRef.current = false;
+      setSelectedDate(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
+    } else {
+      hasManualSelectionRef.current = true;
+      setSelectedDate(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 1));
+    }
   };
 
   const selectDay = (day) => {
-    setSelectedDate(new Date(year, month, day));
+    const picked = new Date(year, month, day);
+    hasManualSelectionRef.current = !isSameDay(picked, today);
+    setSelectedDate(picked);
   };
 
   return (
@@ -169,7 +202,9 @@ function CalendarIllustration() {
       <div className="calendar-card__footer">
         <span className="calendar-card__dot" aria-hidden="true" />
         <div>
-          <span className="calendar-card__footer-label">Tanggal dipilih</span>
+          <span className="calendar-card__footer-label">
+            {isSameDay(selectedDate, today) ? 'Hari ini' : 'Tanggal dipilih'}
+          </span>
           <p className="calendar-card__footer-date" aria-live="polite">
             {FULL_DATE_FORMATTER.format(selectedDate)}
           </p>
