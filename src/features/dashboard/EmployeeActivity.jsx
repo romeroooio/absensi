@@ -1,7 +1,5 @@
-import {
-  formatShortDateId,
-  getInitials,
-} from '../../services/attendanceService.js';
+import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
+import { formatShortDateId } from '../../services/attendanceService.js';
 
 function formatDisplayTime(hhmm) {
   if (!hhmm) return '';
@@ -42,7 +40,7 @@ export default function EmployeeActivity({ attendanceRecords }) {
               <div key={item.id} className="activity-item">
                 <div className="event-item-main">
                   <div className="activity-avatar" aria-hidden="true">
-                    {getInitials(item.employeeName)}
+                    <DefaultAvatar />
                   </div>
                   <div className="event-item-info">
                     <strong>{item.employeeName}</strong>

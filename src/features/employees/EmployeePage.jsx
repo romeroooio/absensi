@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { PlusIcon, SearchIcon } from '../../components/common/Icons.jsx';
 import { getEmployeeDayStatus, getTodayIso } from '../../services/attendanceService.js';
@@ -197,7 +198,7 @@ export default function EmployeePage({
                           <td>
                             <div className="emp-cell">
                               <div className="avatar-circle" aria-hidden="true">
-                                {emp.initials}
+                                <DefaultAvatar />
                               </div>
                               <div>
                                 <strong>{emp.name}</strong>

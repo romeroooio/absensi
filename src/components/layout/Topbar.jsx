@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { getInitials } from '../../services/attendanceService.js';
+import DefaultAvatar from '../common/DefaultAvatar.jsx';
 import {
   ApprovalsIcon,
   BrandIcon,
@@ -32,7 +32,6 @@ export default function Topbar({
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const topbarRef = useRef(null);
   const topNav = userRole === 'employee' ? EMPLOYEE_TOP_NAV : MANAGER_TOP_NAV;
-  const initials = getInitials(userDisplayName || 'HR');
 
   useEffect(() => {
     if (!isMenuOpen) return undefined;
@@ -102,7 +101,7 @@ export default function Topbar({
       <div className="topbar-meta">
         <div className="user-chip">
           <div className="avatar-circle" aria-hidden="true">
-            {initials}
+            <DefaultAvatar />
           </div>
           <div className="user-chip-text">
             <strong>{userDisplayName}</strong>

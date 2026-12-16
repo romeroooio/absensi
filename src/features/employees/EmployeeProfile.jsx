@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { ChevronLeftIcon, PlusIcon } from '../../components/common/Icons.jsx';
 import {
@@ -116,7 +117,7 @@ export default function EmployeeProfile({
         <aside className="panel" aria-label="Informasi karyawan dan riwayat pengajuan">
           <div className="profile-intro">
             <div className="avatar-circle profile-intro-avatar" aria-hidden="true">
-              {employee.initials}
+              <DefaultAvatar />
             </div>
             <div>
               <strong>{employee.name}</strong>

@@ -5,6 +5,7 @@ import {
   getEmployeeDayStatus,
   getRecapPeriodDays,
 } from '../../services/attendanceService.js';
+import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 
@@ -541,7 +542,7 @@ export default function AttendanceMatrix({
                   <div key={emp.id} className="matrix-mobile-row">
                     <div className="matrix-mobile-emp">
                       <div className="avatar-circle" aria-hidden="true">
-                        {emp.initials}
+                        <DefaultAvatar />
                       </div>
                       <div className="matrix-mobile-emp-text">
                         <span className="matrix-emp-name">{emp.name}</span>
@@ -607,7 +608,7 @@ export default function AttendanceMatrix({
                   <td className="col-employee">
                     <div className="matrix-emp-cell">
                       <div className="avatar-circle" aria-hidden="true">
-                        {emp.initials}
+                        <DefaultAvatar />
                       </div>
                       <div>
                         <span className="matrix-emp-name">{emp.name}</span>
