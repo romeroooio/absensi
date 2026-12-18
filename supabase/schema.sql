@@ -413,6 +413,8 @@ create index if not exists idx_device_change_requests_conflict_employee_id
 create index if not exists idx_device_change_requests_decided_by
   on public.device_change_requests (decided_by);
 
+grant select, insert, update, delete on public.device_change_requests to authenticated, service_role;
+
 drop policy if exists "device_requests_select_own_or_manager" on public.device_change_requests;
 create policy "device_requests_select_own_or_manager"
   on public.device_change_requests for select
@@ -1053,7 +1055,7 @@ create index if not exists idx_password_requests_user_id
 create index if not exists idx_password_requests_decided_by
   on public.password_change_requests (decided_by);
 
-grant select, insert, update, delete on public.password_change_requests to authenticated;
+grant select, insert, update, delete on public.password_change_requests to authenticated, service_role;
 alter table public.password_change_requests enable row level security;
 
 drop policy if exists "password_requests_select_own_or_manager" on public.password_change_requests;

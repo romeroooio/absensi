@@ -7,26 +7,13 @@ import {
   formatFullDateId,
   formatShortDateId,
   formatWorkTenure,
-  getMonthlySummary,
+  getPeriodSummary,
+  getRecapPeriodOptions,
   getTodayIso,
   parseIsoDate,
 } from '../../services/attendanceService.js';
 
 const WEEKDAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
-
-function buildMonthOptions() {
-  const now = new Date();
-  const options = [];
-  for (let offset = -1; offset <= 1; offset += 1) {
-    const d = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-    const year = d.getFullYear();
-    const monthIndex = d.getMonth();
-    const value = `${year}-${String(monthIndex + 1).padStart(2, '0')}`;
-    const label = d.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' });
-    options.push({ value, label, year, monthIndex });
-  }
-  return options;
-}
 
 export default function EmployeeProfile({
   employee,
@@ -42,11 +29,14 @@ export default function EmployeeProfile({
   onOpenAttendanceModal,
   onOpenRequestModal,
 }) {
-  const monthOptions = useMemo(() => buildMonthOptions(), []);
-  const [selectedMonth, setSelectedMonth] = useState(monthOptions[1].value);
+  const periodOptions = useMemo(() => getRecapPeriodOptions(getTodayIso(), 5, 1), []);
+  const defaultPeriodValue =
+    (periodOptions.find((p) => p.isCurrent) || periodOptions[0]).value;
+  const [selectedPeriod, setSelectedPeriod] = useState(defaultPeriodValue);
   const [selectedDayIso, setSelectedDayIso] = useState(null);
   const [passwordModalMode, setPasswordModalMode] = useState(null);
-  const monthCfg = monthOptions.find((m) => m.value === selectedMonth) || monthOptions[1];
+  const periodCfg =
+    periodOptions.find((p) => p.value === selectedPeriod) || periodOptions[0];
 
   const nowMs = Date.now();
   const activePasswordApproval =
@@ -61,14 +51,12 @@ export default function EmployeeProfile({
     passwordRequests.find((item) => item.status === 'Menunggu') || null;
   const latestPasswordRequest = passwordRequests[0] || null;
 
-  const summary = getMonthlySummary(
+  const summary = getPeriodSummary(
     employee,
-    monthCfg.year,
-    monthCfg.monthIndex,
+    periodCfg.startIso,
     requests,
     attendanceRecords
   );
-  const firstWeekday = new Date(monthCfg.year, monthCfg.monthIndex, 1).getDay();
   const employeeRequests = requests.filter((r) => r.employeeId === employee.id);
   const selectedDay = summary.calendarDays.find((item) => item.iso === selectedDayIso) || null;
 
@@ -94,17 +82,17 @@ export default function EmployeeProfile({
 
         <div className="page-header-actions">
           <select
-            aria-label="Pilih bulan ringkasan"
+            aria-label="Pilih periode rekap"
             className="select-control"
-            value={selectedMonth}
+            value={selectedPeriod}
             onChange={(e) => {
-              setSelectedMonth(e.target.value);
+              setSelectedPeriod(e.target.value);
               setSelectedDayIso(null);
             }}
           >
-            {monthOptions.map((m) => (
-              <option key={m.value} value={m.value}>
-                {m.label}
+            {periodOptions.map((p) => (
+              <option key={p.value} value={p.value}>
+                {p.label}
               </option>
             ))}
           </select>
@@ -284,14 +272,14 @@ export default function EmployeeProfile({
           )}
         </aside>
 
-        <section className="panel" aria-label="Ringkasan dan kalender absensi bulanan">
+        <section className="panel" aria-label="Ringkasan dan kalender absensi per periode">
           <div className="profile-summary-stats">
             <div className="mini-stat">
-              <span>Hari Hadir ({monthCfg.label})</span>
+              <span>Hari Hadir ({periodCfg.shortLabel})</span>
               <strong>{summary.presentDays} hari</strong>
             </div>
             <div className="mini-stat">
-              <span>Hari OFF ({monthCfg.label})</span>
+              <span>Hari OFF ({periodCfg.shortLabel})</span>
               <strong>{summary.offDays} hari</strong>
             </div>
             <div className="mini-stat">
@@ -303,7 +291,7 @@ export default function EmployeeProfile({
           <div className="panel-header profile-calendar-header">
             <div>
               <h2>Kalender Rincian Status Harian</h2>
-              <p>Menampilkan status harian tercatat untuk {monthCfg.label}</p>
+              <p>Menampilkan status harian tercatat untuk periode {periodCfg.label}</p>
             </div>
           </div>
 
@@ -313,7 +301,7 @@ export default function EmployeeProfile({
                 {dayName}
               </div>
             ))}
-            {Array.from({ length: firstWeekday }).map((_, idx) => (
+            {Array.from({ length: summary.firstWeekday }).map((_, idx) => (
               <div key={`empty-${idx}`} className="calendar-day calendar-day--empty" />
             ))}
             {summary.calendarDays.map((item) => (
@@ -329,6 +317,9 @@ export default function EmployeeProfile({
                 aria-label={`${formatFullDateId(item.iso)} — ${item.status.label}`}
                 aria-pressed={selectedDayIso === item.iso}
               >
+                {item.isMonthBoundary && (
+                  <span className="calendar-day-month">{item.monthShort}</span>
+                )}
                 <span className="calendar-day-num">{item.day}</span>
               </button>
             ))}

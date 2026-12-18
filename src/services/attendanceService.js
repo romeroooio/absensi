@@ -66,6 +66,102 @@ export function getRecapPeriodDays(referenceIso = getTodayIso()) {
   return getDateRange(startIso, dayCount);
 }
 
+export const MIN_RECAP_PERIOD_START_ISO = '2026-11-28';
+
+/**
+ * Builds selectable 28–27 recap period options around the reference date.
+ */
+export function getRecapPeriodOptions(
+  referenceIso = getTodayIso(),
+  pastCount = 5,
+  futureCount = 1,
+  minStartIso = MIN_RECAP_PERIOD_START_ISO
+) {
+  const baseStart = parseIsoDate(getRecapPeriodStartIso(referenceIso));
+  const options = [];
+
+  for (let offset = -pastCount; offset <= futureCount; offset += 1) {
+    const start = new Date(baseStart.getFullYear(), baseStart.getMonth() + offset, 28);
+    const end = new Date(start.getFullYear(), start.getMonth() + 1, 27);
+    const startIso = formatIsoDate(start);
+    if (offset !== 0 && minStartIso && startIso < minStartIso) {
+      continue;
+    }
+    const endIso = formatIsoDate(end);
+    const shortLabel = `${formatShortDateId(startIso)} – ${formatShortDateId(endIso)}`;
+    const label =
+      start.getFullYear() === end.getFullYear()
+        ? `${shortLabel} ${end.getFullYear()}`
+        : `${formatShortDateId(startIso)} ${start.getFullYear()} – ${formatShortDateId(endIso)} ${end.getFullYear()}`;
+
+    options.push({
+      value: startIso,
+      startIso,
+      endIso,
+      label,
+      shortLabel,
+      isCurrent: offset === 0,
+    });
+  }
+
+  return options;
+}
+
+/**
+ * Summarizes an employee's attendance and daily statuses over a 28–27 recap period.
+ */
+export function getPeriodSummary(
+  employee,
+  periodStartIso,
+  requests,
+  attendanceRecords = [],
+  todayIso = getTodayIso()
+) {
+  const periodDays = getRecapPeriodDays(periodStartIso);
+  let presentDays = 0;
+  let offDays = 0;
+  let approvedLeaveDays = 0;
+  const calendarDays = [];
+
+  periodDays.forEach((day, idx) => {
+    const dateObj = parseIsoDate(day.iso);
+    const status = getEmployeeDayStatus(
+      employee,
+      day.iso,
+      requests,
+      attendanceRecords,
+      '23:59',
+      todayIso
+    );
+
+    if (status.code === 'present' || status.code === 'late') presentDays += 1;
+    if (status.code === 'off') offDays += 1;
+    if (status.code === 'leave') approvedLeaveDays += 1;
+
+    calendarDays.push({
+      day: day.dayNum,
+      iso: day.iso,
+      weekday: day.weekdayIndex,
+      monthShort: dateObj.toLocaleDateString('id-ID', { month: 'short' }),
+      isMonthBoundary: idx === 0 || day.dayNum === 1,
+      status,
+    });
+  });
+
+  const leaveQuota = Number(employee.leaveQuota) || 0;
+  const usedLeave = Number(employee.usedLeave) || 0;
+  const remainingLeave = Math.max(0, leaveQuota - usedLeave);
+
+  return {
+    presentDays,
+    offDays,
+    remainingLeave,
+    approvedLeaveDays,
+    calendarDays,
+    firstWeekday: periodDays[0]?.weekdayIndex ?? 0,
+  };
+}
+
 export function countDurationDays(startDateStr, endDateStr) {
   const start = parseIsoDate(startDateStr);
   const end = parseIsoDate(endDateStr);
