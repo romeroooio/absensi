@@ -1,5 +1,19 @@
 import { supabase } from '../utils/supabase.js';
 
+const EMPLOYEE_COLUMNS =
+  'id, nip, name, initials, role, division, email, phone, join_date, work_schedule, off_weekdays, leave_quota, used_leave, office_id, trusted_device_id, trusted_device_label, trusted_device_bound_at';
+const ATTENDANCE_COLUMNS =
+  'id, employee_id, employee_name, attendance_date, status, check_in_time, check_out_time, office_id, office_name, shift_code, shift_label, source, note';
+const LEAVE_REQUEST_COLUMNS =
+  'id, employee_id, employee_name, division, type, start_date, end_date, reason, status, submitted_at, decision_note, decided_by, decided_at, created_at';
+const DEVICE_REQUEST_COLUMNS =
+  'id, employee_id, employee_name, division, current_device_label, requested_device_id, requested_device_label, conflict_employee_id, conflict_employee_name, reason, status, decision_note, decided_at, created_at';
+const PASSWORD_REQUEST_COLUMNS =
+  'id, user_id, employee_id, employee_name, division, reason, status, decision_note, decided_at, expires_at, used_at, created_at';
+
+const ATTENDANCE_PAGE_SIZE = 1000;
+const ATTENDANCE_MAX_PAGES = 10;
+
 function isMissingGeoColumnsError(err) {
   const msg = String(err?.message || '').toLowerCase();
   return (
@@ -161,6 +175,7 @@ function mapLeaveRequestFromDb(row) {
     reason: row.reason,
     status: row.status,
     submittedAt: row.submitted_at,
+    createdAt: row.created_at || '',
     decisionNote: row.decision_note || '',
     decidedBy: row.decided_by || null,
     decidedAt: row.decided_at || null,
@@ -253,7 +268,11 @@ export async function fetchOfficesAndShifts() {
     sortOrder: row.sort_order,
   }));
 
-  return { offices, shifts };
+  return {
+    offices,
+    shifts,
+    authMode: hasAuthenticatedSession ? 'auth' : 'anon',
+  };
 }
 
 export async function updateOfficeLocationInDb({
@@ -286,12 +305,18 @@ export async function updateOfficeLocationInDb({
   return mapOfficeFromDb(data);
 }
 
-export async function fetchEmployees() {
+export async function fetchEmployees({ employeeId } = {}) {
   const client = assertClient();
-  const { data, error } = await client
+  let query = client
     .from('employees')
-    .select('*')
+    .select(EMPLOYEE_COLUMNS)
     .order('name', { ascending: true });
+
+  if (employeeId) {
+    query = query.eq('id', employeeId);
+  }
+
+  const { data, error } = await query;
 
   if (error) throw error;
   return (data || []).map(mapEmployeeFromDb);
@@ -387,16 +412,37 @@ export async function createEmployeeWithAccountInDb(employeeData) {
   };
 }
 
-export async function fetchAttendanceRecords() {
+export async function fetchAttendanceRecords({
+  startDate,
+  endDate,
+  employeeId,
+} = {}) {
   const client = assertClient();
-  const { data, error } = await client
-    .from('attendance_records')
-    .select('*')
-    .order('attendance_date', { ascending: false })
-    .order('created_at', { ascending: false });
+  const rows = [];
 
-  if (error) throw error;
-  return (data || []).map(mapAttendanceFromDb);
+  for (let page = 0; page < ATTENDANCE_MAX_PAGES; page += 1) {
+    const from = page * ATTENDANCE_PAGE_SIZE;
+    const to = from + ATTENDANCE_PAGE_SIZE - 1;
+    let query = client
+      .from('attendance_records')
+      .select(ATTENDANCE_COLUMNS)
+      .order('attendance_date', { ascending: false })
+      .order('created_at', { ascending: false })
+      .range(from, to);
+
+    if (startDate) query = query.gte('attendance_date', startDate);
+    if (endDate) query = query.lte('attendance_date', endDate);
+    if (employeeId) query = query.eq('employee_id', employeeId);
+
+    const { data, error } = await query;
+    if (error) throw error;
+
+    const batch = data || [];
+    rows.push(...batch);
+    if (batch.length < ATTENDANCE_PAGE_SIZE) break;
+  }
+
+  return rows.map(mapAttendanceFromDb);
 }
 
 export async function upsertAttendanceRecordToDb(record) {
@@ -528,7 +574,7 @@ export async function fetchLeaveRequests() {
   const client = assertClient();
   const { data, error } = await client
     .from('leave_requests')
-    .select('*')
+    .select(LEAVE_REQUEST_COLUMNS)
     .order('created_at', { ascending: false });
 
   if (error) throw error;
@@ -582,12 +628,18 @@ export async function decideLeaveRequestInDb({ requestId, nextStatus, decisionNo
   };
 }
 
-export async function fetchDeviceChangeRequests() {
+export async function fetchDeviceChangeRequests({ employeeId } = {}) {
   const client = assertClient();
-  const { data, error } = await client
+  let query = client
     .from('device_change_requests')
-    .select('*')
+    .select(DEVICE_REQUEST_COLUMNS)
     .order('created_at', { ascending: false });
+
+  if (employeeId) {
+    query = query.eq('employee_id', employeeId);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     if (isMissingDeviceSchemaError(error)) return [];
@@ -711,7 +763,7 @@ export async function fetchPasswordChangeRequests() {
   const client = assertClient();
   const { data, error } = await client
     .from('password_change_requests')
-    .select('*')
+    .select(PASSWORD_REQUEST_COLUMNS)
     .order('created_at', { ascending: false });
 
   if (error) {
@@ -848,6 +900,14 @@ export async function changeOwnPasswordInDb({
   return mapPasswordChangeRequestFromDb(data.request);
 }
 
+function buildRealtimeEvent(payload, mapper) {
+  return {
+    eventType: payload?.eventType || '',
+    record: payload?.new && payload.new.id ? mapper(payload.new) : null,
+    oldId: payload?.old && payload.old.id ? payload.old.id : null,
+  };
+}
+
 export function subscribeToWorkspaceChanges({
   onEmployeesChange,
   onAttendanceChange,
@@ -861,27 +921,29 @@ export function subscribeToWorkspaceChanges({
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'employees' },
-      () => onEmployeesChange?.()
+      (payload) => onEmployeesChange?.(buildRealtimeEvent(payload, mapEmployeeFromDb))
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'attendance_records' },
-      () => onAttendanceChange?.()
+      (payload) => onAttendanceChange?.(buildRealtimeEvent(payload, mapAttendanceFromDb))
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'leave_requests' },
-      () => onRequestsChange?.()
+      (payload) => onRequestsChange?.(buildRealtimeEvent(payload, mapLeaveRequestFromDb))
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'device_change_requests' },
-      () => onDeviceRequestsChange?.()
+      (payload) =>
+        onDeviceRequestsChange?.(buildRealtimeEvent(payload, mapDeviceChangeRequestFromDb))
     )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'password_change_requests' },
-      () => onPasswordRequestsChange?.()
+      (payload) =>
+        onPasswordRequestsChange?.(buildRealtimeEvent(payload, mapPasswordChangeRequestFromDb))
     )
     .subscribe();
 

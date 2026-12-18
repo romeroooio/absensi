@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { ChevronLeftIcon, PlusIcon } from '../../components/common/Icons.jsx';
@@ -24,6 +24,7 @@ export default function EmployeeProfile({
   passwordRequests = [],
   onRequestPasswordChange,
   onChangeOwnPassword,
+  onEnsurePeriodLoaded,
   onBack,
   onEditProfile,
   onOpenAttendanceModal,
@@ -37,6 +38,10 @@ export default function EmployeeProfile({
   const [passwordModalMode, setPasswordModalMode] = useState(null);
   const periodCfg =
     periodOptions.find((p) => p.value === selectedPeriod) || periodOptions[0];
+
+  useEffect(() => {
+    onEnsurePeriodLoaded?.(periodCfg.startIso)?.catch?.(() => {});
+  }, [periodCfg.startIso, onEnsurePeriodLoaded]);
 
   const nowMs = Date.now();
   const activePasswordApproval =

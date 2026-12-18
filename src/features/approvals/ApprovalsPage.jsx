@@ -397,6 +397,7 @@ export default function ApprovalsPage({
   onPasswordDecision,
   onSaveEmployee,
   onUpdateOfficeLocation,
+  onEnsurePeriodLoaded,
 }) {
   const [activeTab, setActiveTab] = useState('Menunggu');
   const [kindFilter, setKindFilter] = useState('all');
@@ -404,6 +405,7 @@ export default function ApprovalsPage({
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [isEmployeeFormOpen, setIsEmployeeFormOpen] = useState(false);
   const [isOfficeLocationOpen, setIsOfficeLocationOpen] = useState(false);
+  const [exportingXls, setExportingXls] = useState(false);
 
   const allRequests = [
     ...requests.map((req) => ({ ...req, kind: 'leave' })),
@@ -459,39 +461,49 @@ export default function ApprovalsPage({
     setIsEmployeeFormOpen(false);
   };
 
-  const handleExportXls = () => {
-    const employeeMap = new Map();
-    employees.forEach((emp) => {
-      if (emp.id) employeeMap.set(emp.id, emp);
-    });
+  const handleExportXls = async () => {
+    if (exportingXls) return;
+    setExportingXls(true);
+    try {
+      const days = getRecapPeriodDays(getTodayIso());
+      const exportAttendance = onEnsurePeriodLoaded
+        ? (await onEnsurePeriodLoaded(days[0].iso)) || attendanceRecords
+        : attendanceRecords;
 
-    requests.forEach((req) => {
-      if (!req.employeeId || employeeMap.has(req.employeeId) || !req.employeeName) return;
-      employeeMap.set(req.employeeId, {
-        id: req.employeeId,
-        name: req.employeeName,
-        offWeekdays: [],
+      const employeeMap = new Map();
+      employees.forEach((emp) => {
+        if (emp.id) employeeMap.set(emp.id, emp);
       });
-    });
 
-    const exportEmployees = Array.from(employeeMap.values());
-    const days = getRecapPeriodDays(getTodayIso());
-    const html = buildExcelHtml(days, exportEmployees, requests, attendanceRecords);
-    const blob = new Blob(['\uFEFF' + html], {
-      type: 'application/vnd.ms-excel;charset=utf-8;',
-    });
+      requests.forEach((req) => {
+        if (!req.employeeId || employeeMap.has(req.employeeId) || !req.employeeName) return;
+        employeeMap.set(req.employeeId, {
+          id: req.employeeId,
+          name: req.employeeName,
+          offWeekdays: [],
+        });
+      });
 
-    const endDateIso = days[days.length - 1].iso;
-    const endDateObj = parseIsoDate(endDateIso);
-    const endMonthSlug = ID_MONTHS_UPPER[endDateObj.getMonth()].toLowerCase();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `absensi-kehadiran-${endMonthSlug}-${endDateObj.getFullYear()}.xls`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+      const exportEmployees = Array.from(employeeMap.values());
+      const html = buildExcelHtml(days, exportEmployees, requests, exportAttendance);
+      const blob = new Blob(['\uFEFF' + html], {
+        type: 'application/vnd.ms-excel;charset=utf-8;',
+      });
+
+      const endDateIso = days[days.length - 1].iso;
+      const endDateObj = parseIsoDate(endDateIso);
+      const endMonthSlug = ID_MONTHS_UPPER[endDateObj.getMonth()].toLowerCase();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `absensi-kehadiran-${endMonthSlug}-${endDateObj.getFullYear()}.xls`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingXls(false);
+    }
   };
 
   return (
@@ -520,8 +532,9 @@ export default function ApprovalsPage({
           </button>
           <button
             type="button"
-            className="btn btn-primary"
+            className={`btn btn-primary${exportingXls ? ' btn--loading' : ''}`}
             onClick={handleExportXls}
+            disabled={exportingXls}
           >
             Ekspor .xls
           </button>

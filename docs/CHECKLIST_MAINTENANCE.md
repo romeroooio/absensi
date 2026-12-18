@@ -17,16 +17,16 @@ Target: Menjaga proyek tetap aman, cepat, dan nyaman di paket **Gratis (Supabase
 ## 1. Maintenance Kode (Prioritas Optimasi Hemat Kuota)
 Kerjakan bertahap setelah trial berjalan / sebelum data menumpuk besar:
 
-1. **Filter Query Absensi per Bulan/Periode (`src/services/supabaseRepository.js` → `fetchAttendanceRecords`)**
-   - Masalah: Saat ini masih `select('*')` tanpa filter tanggal (berisiko boros Egress dan terpotong batas default 1.000 baris PostgREST jika data sudah banyak).
-   - Tugas: Ubah agar hanya mengambil data sesuai rentang bulan/periode yang dipilih (dan khusus ekspor `.xls`, tarik sesuai periode ekspor saja), serta pilih kolom yang dibutuhkan saja.
+1. **[Selesai] Filter Query Absensi per Bulan/Periode (`src/services/supabaseRepository.js` → `fetchAttendanceRecords`)**
+   - Masalah: Sebelumnya `select('*')` tanpa filter tanggal (berisiko boros Egress dan terpotong batas default 1.000 baris PostgREST jika data sudah banyak).
+   - Penerapan: Memakai daftar kolom eksplisit, filter `startDate`/`endDate`/`employeeId` per periode aktif (`28–27`), cache periode di `App.jsx` saat berpindah periode atau ekspor `.xls`, mode ringan rute `/absen` (hanya data hari ini + profil & perangkat terkait), serta pagination aman per 1.000 baris.
 
-2. **Efisiensi Supabase Realtime & Reload Data (`src/app/App.jsx` & `src/services/supabaseRepository.js`)**
+2. **[Selesai] Efisiensi Supabase Realtime & Reload Data (`src/app/App.jsx` & `src/services/supabaseRepository.js`)**
    - Masalah: Tab Dashboard HR yang dibiarkan terbuka seharian bisa memicu re-fetch berulang setiap ada karyawan scan absen, sehingga menambah Egress.
-   - Tugas:
-     - Reload hanya tabel yang berubah (bukan semua tabel sekaligus).
-     - Tambahkan debounce/throttle ringan pada handler Realtime.
-     - Hindari re-fetch saat tab browser tidak aktif (`document.visibilityState === 'hidden'`).
+   - Penerapan:
+     - Pembaruan state Realtime langsung dari payload baris yang berubah (`INSERT`/`UPDATE`/`DELETE`) tanpa re-fetch penuh seluruh tabel.
+     - Fallback re-fetch per tabel tunggal dengan debounce `1200ms` (khusus absensi tetap terfilter periode aktif).
+     - Tunda fallback re-fetch saat tab browser tidak aktif (`document.visibilityState === 'hidden'`), dan matikan subscription Realtime pada rute scan `/absen`.
 
 3. **Kebijakan Tanpa File Berat di Storage**
    - Pertahankan tanpa upload foto profil/selfie absen (Storage & Egress gambar tetap 0 MB).

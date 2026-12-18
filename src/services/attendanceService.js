@@ -58,8 +58,18 @@ export function getRecapPeriodStartIso(referenceIso = getTodayIso()) {
   return formatIsoDate(new Date(reference.getFullYear(), startMonth, 28));
 }
 
-export function getRecapPeriodDays(referenceIso = getTodayIso()) {
+export function getRecapPeriodRange(referenceIso = getTodayIso()) {
   const startIso = getRecapPeriodStartIso(referenceIso);
+  const start = parseIsoDate(startIso);
+  const end = new Date(start.getFullYear(), start.getMonth() + 1, 27);
+  return {
+    startIso,
+    endIso: formatIsoDate(end),
+  };
+}
+
+export function getRecapPeriodDays(referenceIso = getTodayIso()) {
+  const { startIso } = getRecapPeriodRange(referenceIso);
   const start = parseIsoDate(startIso);
   const end = new Date(start.getFullYear(), start.getMonth() + 1, 27);
   const dayCount = Math.round((end - start) / (1000 * 60 * 60 * 24)) + 1;

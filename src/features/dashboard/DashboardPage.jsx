@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   formatFullDateId,
   formatIsoDate,
@@ -22,12 +22,17 @@ export default function DashboardPage({
   attendanceRecords,
   requests,
   onSaveAttendance,
+  onEnsurePeriodLoaded,
 }) {
   const todayIso = getTodayIso();
   const [periodStartDate, setPeriodStartDate] = useState(() =>
     getRecapPeriodStartIso(todayIso)
   );
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
+
+  useEffect(() => {
+    onEnsurePeriodLoaded?.(periodStartDate)?.catch?.(() => {});
+  }, [periodStartDate, onEnsurePeriodLoaded]);
 
   const handleShiftPeriod = (deltaMonths) => {
     const current = parseIsoDate(periodStartDate);

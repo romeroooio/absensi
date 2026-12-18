@@ -29,6 +29,7 @@ import {
   upsertAttendanceRecordToDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from '../services/supabaseRepository.js';
+import { getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
 import { isSupabaseConfigured, supabaseConfigError } from '../utils/supabase.js';
 import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import EmployeeDashboardPage from '../features/dashboard/EmployeeDashboardPage.jsx';
@@ -39,6 +40,59 @@ import ApprovalsPage from '../features/approvals/ApprovalsPage.jsx';
 import AbsenPage from '../features/absen/AbsenPage.jsx';
 import { OFFICE_LIST } from '../features/absen/shiftConfig.js';
 import LoginPage from '../features/auth/LoginPage.jsx';
+
+function belongsToScopedEmployee(profile, row, field) {
+  if (profile?.role !== 'employee') return true;
+  const ownId = profile.employeeId || null;
+  if (!ownId) return false;
+  return row?.[field] === ownId;
+}
+
+function removeById(prev, id) {
+  if (!id) return prev;
+  return prev.filter((item) => item.id !== id);
+}
+
+function upsertEmployeeRow(prev, row) {
+  const exists = prev.some((emp) => emp.id === row.id);
+  const next = exists ? prev.map((emp) => (emp.id === row.id ? row : emp)) : [...prev, row];
+  return [...next].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function sortAttendanceDesc(rows) {
+  return [...rows].sort((a, b) => {
+    const dateCompare = String(b.date || '').localeCompare(String(a.date || ''));
+    if (dateCompare !== 0) return dateCompare;
+    return String(b.checkInTime || '').localeCompare(String(a.checkInTime || ''));
+  });
+}
+
+function upsertAttendanceRow(prev, row) {
+  const filtered = prev.filter(
+    (item) =>
+      item.id !== row.id && !(item.employeeId === row.employeeId && item.date === row.date)
+  );
+  return sortAttendanceDesc([row, ...filtered]);
+}
+
+function mergeAttendanceRows(prev, incoming) {
+  if (!Array.isArray(incoming) || incoming.length === 0) return prev;
+  const map = new Map();
+  const makeKey = (item) =>
+    item.employeeId && item.date ? `${item.employeeId}:${item.date}` : `id:${item.id}`;
+  prev.forEach((item) => map.set(makeKey(item), item));
+  incoming.forEach((item) => map.set(makeKey(item), item));
+  return sortAttendanceDesc(Array.from(map.values()));
+}
+
+function upsertByIdSortedDesc(prev, row) {
+  const filtered = prev.filter((item) => item.id !== row.id);
+  return [row, ...filtered].sort((a, b) =>
+    String(b.createdAt || b.submittedAt || '').localeCompare(
+      String(a.createdAt || a.submittedAt || '')
+    )
+  );
+}
 
 function getStandaloneRoute(
   pathname = typeof window !== 'undefined' ? window.location.pathname : '/'
@@ -77,7 +131,12 @@ export default function App() {
   const userProfileRef = useRef(null);
   const [profileLoading, setProfileLoading] = useState(false);
   const [profileLoadedForUserId, setProfileLoadedForUserId] = useState(null);
-  const [workspaceLoadedForUserId, setWorkspaceLoadedForUserId] = useState(null);
+  const [workspaceLoadedKey, setWorkspaceLoadedKey] = useState(null);
+
+  const loadedAttendancePeriodsRef = useRef(new Set());
+  const loadingAttendancePeriodsRef = useRef(new Map());
+  const attendanceRecordsRef = useRef([]);
+  const officesLoadedAuthModeRef = useRef(null);
 
   const [offices, setOffices] = useState(OFFICE_LIST);
   const [officeShifts, setOfficeShifts] = useState([]);
@@ -136,10 +195,11 @@ export default function App() {
       });
 
     fetchOfficesAndShifts()
-      .then(({ offices: dbOffices, shifts: dbShifts }) => {
+      .then(({ offices: dbOffices, shifts: dbShifts, authMode }) => {
         if (!active) return;
         if (dbOffices.length > 0) setOffices(dbOffices);
         setOfficeShifts(dbShifts);
+        officesLoadedAuthModeRef.current = authMode;
       })
       .catch(() => {
         // Fallback memakai OFFICE_LIST lokal hingga tabel offices tersedia di Supabase
@@ -157,53 +217,173 @@ export default function App() {
     };
   }, []);
 
-  const loadWorkspaceData = useCallback(async (targetUserId = null) => {
+  useEffect(() => {
+    attendanceRecordsRef.current = attendanceRecords;
+  }, [attendanceRecords]);
+
+  const loadAbsenData = useCallback(async (profile, targetUserId = null) => {
     setDataLoading(true);
     setDataError('');
     try {
-      const [
-        dbEmployees,
-        dbAttendance,
-        dbRequests,
-        dbDeviceRequests,
-        dbPasswordRequests,
-        dbCatalog,
-      ] = await Promise.all([
-        fetchEmployees(),
-        fetchAttendanceRecords(),
-        fetchLeaveRequests(),
-        fetchDeviceChangeRequests(),
-        fetchPasswordChangeRequests(),
-        fetchOfficesAndShifts(),
+      const todayIso = getTodayIso();
+      const empId = profile?.employeeId || null;
+      const needsCatalog = officesLoadedAuthModeRef.current !== 'auth';
+
+      loadedAttendancePeriodsRef.current.clear();
+      loadingAttendancePeriodsRef.current.clear();
+
+      const [dbEmployees, dbAttendance, dbDeviceRequests, dbCatalog] = await Promise.all([
+        empId ? fetchEmployees({ employeeId: empId }) : Promise.resolve([]),
+        empId
+          ? fetchAttendanceRecords({ startDate: todayIso, endDate: todayIso, employeeId: empId })
+          : Promise.resolve([]),
+        empId ? fetchDeviceChangeRequests({ employeeId: empId }) : Promise.resolve([]),
+        needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
       ]);
-      const scoped = scopeEmployeeWorkspace(userProfileRef.current, {
-        employees: dbEmployees,
-        attendanceRecords: dbAttendance,
-        requests: dbRequests,
-        deviceRequests: dbDeviceRequests,
-        passwordRequests: dbPasswordRequests,
-      });
-      setEmployees(scoped.employees);
-      setAttendanceRecords(scoped.attendanceRecords);
-      setRequests(scoped.requests);
-      setDeviceRequests(scoped.deviceRequests);
-      setPasswordRequests(scoped.passwordRequests);
-      if (dbCatalog.offices.length > 0) setOffices(dbCatalog.offices);
-      setOfficeShifts(dbCatalog.shifts);
+
+      setEmployees(dbEmployees);
+      attendanceRecordsRef.current = dbAttendance;
+      setAttendanceRecords(dbAttendance);
+      setRequests([]);
+      setDeviceRequests(dbDeviceRequests);
+      setPasswordRequests([]);
+      if (dbCatalog) {
+        if (dbCatalog.offices.length > 0) setOffices(dbCatalog.offices);
+        setOfficeShifts(dbCatalog.shifts);
+        officesLoadedAuthModeRef.current = dbCatalog.authMode;
+      }
     } catch (err) {
-      setDataError(err?.message || 'Gagal memuat data dari Supabase.');
+      setDataError(err?.message || 'Gagal memuat data absensi dari Supabase.');
     } finally {
       setDataLoading(false);
       if (targetUserId) {
-        setWorkspaceLoadedForUserId(targetUserId);
+        setWorkspaceLoadedKey(`${targetUserId}:absen`);
       }
     }
   }, []);
 
+  const loadWorkspaceData = useCallback(
+    async (profile = userProfileRef.current, targetUserId = null) => {
+      setDataLoading(true);
+      setDataError('');
+      try {
+        const currentRange = getRecapPeriodRange(getTodayIso());
+        const isEmployee = profile?.role === 'employee';
+        const scopedEmployeeId = isEmployee ? profile.employeeId : undefined;
+        const canFetchAttendance = !isEmployee || Boolean(scopedEmployeeId);
+        const needsCatalog = officesLoadedAuthModeRef.current !== 'auth';
+
+        loadedAttendancePeriodsRef.current.clear();
+        loadingAttendancePeriodsRef.current.clear();
+
+        const [
+          dbEmployees,
+          dbAttendance,
+          dbRequests,
+          dbDeviceRequests,
+          dbPasswordRequests,
+          dbCatalog,
+        ] = await Promise.all([
+          fetchEmployees(),
+          canFetchAttendance
+            ? fetchAttendanceRecords({
+                startDate: currentRange.startIso,
+                endDate: currentRange.endIso,
+                employeeId: scopedEmployeeId,
+              })
+            : Promise.resolve([]),
+          fetchLeaveRequests(),
+          fetchDeviceChangeRequests(),
+          fetchPasswordChangeRequests(),
+          needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
+        ]);
+
+        const scoped = scopeEmployeeWorkspace(profile, {
+          employees: dbEmployees,
+          attendanceRecords: dbAttendance,
+          requests: dbRequests,
+          deviceRequests: dbDeviceRequests,
+          passwordRequests: dbPasswordRequests,
+        });
+
+        setEmployees(scoped.employees);
+        attendanceRecordsRef.current = scoped.attendanceRecords;
+        setAttendanceRecords(scoped.attendanceRecords);
+        loadedAttendancePeriodsRef.current.add(currentRange.startIso);
+        setRequests(scoped.requests);
+        setDeviceRequests(scoped.deviceRequests);
+        setPasswordRequests(scoped.passwordRequests);
+        if (dbCatalog) {
+          if (dbCatalog.offices.length > 0) setOffices(dbCatalog.offices);
+          setOfficeShifts(dbCatalog.shifts);
+          officesLoadedAuthModeRef.current = dbCatalog.authMode;
+        }
+      } catch (err) {
+        setDataError(err?.message || 'Gagal memuat data dari Supabase.');
+      } finally {
+        setDataLoading(false);
+        if (targetUserId) {
+          setWorkspaceLoadedKey(`${targetUserId}:full`);
+        }
+      }
+    },
+    []
+  );
+
+  const ensureAttendancePeriodLoaded = useCallback(async (periodStartIso) => {
+    if (!periodStartIso) return attendanceRecordsRef.current;
+    const { startIso, endIso } = getRecapPeriodRange(periodStartIso);
+    if (loadedAttendancePeriodsRef.current.has(startIso)) {
+      return attendanceRecordsRef.current;
+    }
+    if (loadingAttendancePeriodsRef.current.has(startIso)) {
+      return loadingAttendancePeriodsRef.current.get(startIso);
+    }
+
+    const profile = userProfileRef.current;
+    if (!profile) return attendanceRecordsRef.current;
+    if (profile.role === 'employee' && !profile.employeeId) {
+      loadedAttendancePeriodsRef.current.add(startIso);
+      return attendanceRecordsRef.current;
+    }
+
+    const scopedEmployeeId = profile.role === 'employee' ? profile.employeeId : undefined;
+    const promise = fetchAttendanceRecords({
+      startDate: startIso,
+      endDate: endIso,
+      employeeId: scopedEmployeeId,
+    })
+      .then((rows) => {
+        const scopedRows = scopeEmployeeRows(profile, rows, 'employeeId');
+        const nextMerged = mergeAttendanceRows(attendanceRecordsRef.current, scopedRows);
+        attendanceRecordsRef.current = nextMerged;
+        setAttendanceRecords((prev) => {
+          const merged = mergeAttendanceRows(prev, scopedRows);
+          attendanceRecordsRef.current = merged;
+          return merged;
+        });
+        loadedAttendancePeriodsRef.current.add(startIso);
+        return nextMerged;
+      })
+      .finally(() => {
+        loadingAttendancePeriodsRef.current.delete(startIso);
+      });
+
+    loadingAttendancePeriodsRef.current.set(startIso, promise);
+    return promise;
+  }, []);
+
   useEffect(() => {
     const userId = session?.user?.id || null;
+    const isAbsenRoute = standaloneRoute === 'absen';
+    const expectedKey = userId ? `${userId}:${isAbsenRoute ? 'absen' : 'full'}` : null;
+
     if (!isSupabaseConfigured || !userId) {
       userProfileRef.current = null;
+      loadedAttendancePeriodsRef.current.clear();
+      loadingAttendancePeriodsRef.current.clear();
+      attendanceRecordsRef.current = [];
+      officesLoadedAuthModeRef.current = null;
       setUserProfile(null);
       setEmployees([]);
       setAttendanceRecords([]);
@@ -212,7 +392,7 @@ export default function App() {
       setPasswordRequests([]);
       setProfileLoading(false);
       setProfileLoadedForUserId(null);
-      setWorkspaceLoadedForUserId(null);
+      setWorkspaceLoadedKey(null);
       return undefined;
     }
 
@@ -227,9 +407,13 @@ export default function App() {
         setUserProfile(profile);
         setProfileLoadedForUserId(userId);
         if (profile) {
-          loadWorkspaceData(userId);
+          if (isAbsenRoute) {
+            loadAbsenData(profile, userId);
+          } else {
+            loadWorkspaceData(profile, userId);
+          }
         } else {
-          setWorkspaceLoadedForUserId(userId);
+          setWorkspaceLoadedKey(expectedKey);
         }
         setProfileLoading(false);
       })
@@ -237,60 +421,151 @@ export default function App() {
         if (!active) return;
         userProfileRef.current = null;
         setProfileLoadedForUserId(userId);
-        setWorkspaceLoadedForUserId(userId);
+        setWorkspaceLoadedKey(expectedKey);
         setProfileLoading(false);
         setDataError(err?.message || 'Gagal memuat profil akun.');
       });
 
+    if (isAbsenRoute) {
+      return () => {
+        active = false;
+      };
+    }
+
+    const fallbackTimers = new Map();
+    const pendingHiddenFallbacks = new Map();
+
+    const scheduleTableFallback = (tableKey, fetcher) => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        pendingHiddenFallbacks.set(tableKey, fetcher);
+        return;
+      }
+      if (fallbackTimers.has(tableKey)) {
+        clearTimeout(fallbackTimers.get(tableKey));
+      }
+      const timer = setTimeout(() => {
+        fallbackTimers.delete(tableKey);
+        if (!active) return;
+        fetcher().catch(() => {});
+      }, 1200);
+      fallbackTimers.set(tableKey, timer);
+    };
+
+    const handleVisibilityChange = () => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'visible') return;
+      if (pendingHiddenFallbacks.size === 0) return;
+      const entries = Array.from(pendingHiddenFallbacks.entries());
+      pendingHiddenFallbacks.clear();
+      entries.forEach(([key, fetcher]) => scheduleTableFallback(key, fetcher));
+    };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
+
     const unsubscribeRealtime = subscribeToWorkspaceChanges({
-      onEmployeesChange: () => {
-        fetchEmployees()
-          .then((rows) =>
+      onEmployeesChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setEmployees((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          if (!belongsToScopedEmployee(userProfileRef.current, event.record, 'id')) return;
+          setEmployees((prev) => upsertEmployeeRow(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('employees', () =>
+          fetchEmployees().then((rows) =>
             setEmployees(scopeEmployeeRows(userProfileRef.current, rows, 'id'))
           )
-          .catch(() => {});
+        );
       },
-      onAttendanceChange: () => {
-        fetchAttendanceRecords()
-          .then((rows) =>
-            setAttendanceRecords(
-              scopeEmployeeRows(userProfileRef.current, rows, 'employeeId')
-            )
-          )
-          .catch(() => {});
+      onAttendanceChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setAttendanceRecords((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          if (!belongsToScopedEmployee(userProfileRef.current, event.record, 'employeeId')) return;
+          setAttendanceRecords((prev) => upsertAttendanceRow(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('attendance_records', () => {
+          const profile = userProfileRef.current;
+          if (profile?.role === 'employee' && !profile.employeeId) return Promise.resolve();
+          const currentRange = getRecapPeriodRange(getTodayIso());
+          return fetchAttendanceRecords({
+            startDate: currentRange.startIso,
+            endDate: currentRange.endIso,
+            employeeId: profile?.role === 'employee' ? profile.employeeId : undefined,
+          }).then((rows) => {
+            const scopedRows = scopeEmployeeRows(profile, rows, 'employeeId');
+            setAttendanceRecords((prev) => mergeAttendanceRows(prev, scopedRows));
+          });
+        });
       },
-      onRequestsChange: () => {
-        fetchLeaveRequests()
-          .then((rows) =>
+      onRequestsChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setRequests((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          if (!belongsToScopedEmployee(userProfileRef.current, event.record, 'employeeId')) return;
+          setRequests((prev) => upsertByIdSortedDesc(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('leave_requests', () =>
+          fetchLeaveRequests().then((rows) =>
             setRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
           )
-          .catch(() => {});
+        );
       },
-      onDeviceRequestsChange: () => {
-        fetchDeviceChangeRequests()
-          .then((rows) =>
-            setDeviceRequests(
-              scopeEmployeeRows(userProfileRef.current, rows, 'employeeId')
-            )
+      onDeviceRequestsChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setDeviceRequests((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          if (!belongsToScopedEmployee(userProfileRef.current, event.record, 'employeeId')) return;
+          setDeviceRequests((prev) => upsertByIdSortedDesc(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('device_change_requests', () =>
+          fetchDeviceChangeRequests().then((rows) =>
+            setDeviceRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
           )
-          .catch(() => {});
+        );
       },
-      onPasswordRequestsChange: () => {
-        fetchPasswordChangeRequests()
-          .then((rows) =>
-            setPasswordRequests(
-              scopeEmployeeRows(userProfileRef.current, rows, 'employeeId')
-            )
+      onPasswordRequestsChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setPasswordRequests((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          if (!belongsToScopedEmployee(userProfileRef.current, event.record, 'employeeId')) return;
+          setPasswordRequests((prev) => upsertByIdSortedDesc(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('password_change_requests', () =>
+          fetchPasswordChangeRequests().then((rows) =>
+            setPasswordRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
           )
-          .catch(() => {});
+        );
       },
     });
 
     return () => {
       active = false;
       unsubscribeRealtime();
+      fallbackTimers.forEach((timer) => clearTimeout(timer));
+      fallbackTimers.clear();
+      pendingHiddenFallbacks.clear();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
-  }, [session?.user?.id, loadWorkspaceData, profileRetryToken]);
+  }, [session?.user?.id, standaloneRoute, loadAbsenData, loadWorkspaceData, profileRetryToken]);
 
   useEffect(() => {
     if (
@@ -397,7 +672,11 @@ export default function App() {
         return [saved, ...filtered];
       });
     } catch (err) {
-      loadWorkspaceData().catch(() => {});
+      if (standaloneRoute === 'absen') {
+        loadAbsenData(userProfileRef.current).catch(() => {});
+      } else {
+        loadWorkspaceData(userProfileRef.current).catch(() => {});
+      }
       throw err;
     }
   };
@@ -419,7 +698,11 @@ export default function App() {
         )
       );
     } catch (err) {
-      loadWorkspaceData().catch(() => {});
+      if (standaloneRoute === 'absen') {
+        loadAbsenData(userProfileRef.current).catch(() => {});
+      } else {
+        loadWorkspaceData(userProfileRef.current).catch(() => {});
+      }
       throw err;
     }
   };
@@ -628,11 +911,15 @@ export default function App() {
   }
 
   const activeUserId = session?.user?.id || null;
+  const isAbsenRoute = standaloneRoute === 'absen';
+  const expectedWorkspaceKey = activeUserId
+    ? `${activeUserId}:${isAbsenRoute ? 'absen' : 'full'}`
+    : null;
   const isProfilePending =
     Boolean(activeUserId) && (profileLoading || profileLoadedForUserId !== activeUserId);
   const isWorkspacePending =
     Boolean(activeUserId && userProfile) &&
-    (dataLoading || workspaceLoadedForUserId !== activeUserId);
+    (dataLoading || workspaceLoadedKey !== expectedWorkspaceKey);
   const isAbsenLoading = authLoading || isProfilePending || isWorkspacePending;
 
   const currentEmployee = userProfile?.employeeId
@@ -843,6 +1130,7 @@ export default function App() {
                   attendanceRecords={attendanceRecords}
                   requests={requests}
                   onSaveAttendance={handleSaveAttendance}
+                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   onNavigate={setActivePage}
                 />
               )}
@@ -856,6 +1144,7 @@ export default function App() {
                   onSaveEmployee={handleSaveEmployee}
                   onSaveAttendance={handleSaveAttendance}
                   onSubmitRequest={handleCreateLeaveRequest}
+                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   onOpenApprovals={() => setActivePage('approvals')}
                 />
               )}
@@ -873,6 +1162,7 @@ export default function App() {
                   onPasswordDecision={handlePasswordRequestDecision}
                   onSaveEmployee={handleSaveEmployee}
                   onUpdateOfficeLocation={handleUpdateOfficeLocation}
+                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                 />
               )}
             </>
@@ -885,6 +1175,7 @@ export default function App() {
                   attendanceRecords={attendanceRecords}
                   requests={requests}
                   onSubmitRequest={handleCreateLeaveRequest}
+                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                 />
               )}
 
@@ -903,6 +1194,7 @@ export default function App() {
                       )}
                       onRequestPasswordChange={handleCreatePasswordChangeRequest}
                       onChangeOwnPassword={handleChangeOwnPassword}
+                      onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                       onOpenRequestModal={() => setIsMyLeaveModalOpen(true)}
                     />
                     {isMyLeaveModalOpen && (

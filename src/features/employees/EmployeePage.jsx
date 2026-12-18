@@ -18,6 +18,7 @@ export default function EmployeePage({
   onSaveEmployee,
   onSaveAttendance,
   onSubmitRequest,
+  onEnsurePeriodLoaded,
   onOpenApprovals,
 }) {
   const todayIso = getTodayIso();
@@ -80,6 +81,7 @@ export default function EmployeePage({
           employee={selectedEmployee}
           attendanceRecords={attendanceRecords}
           requests={requests}
+          onEnsurePeriodLoaded={onEnsurePeriodLoaded}
           onBack={() => setSelectedEmployeeId(null)}
           onEditProfile={() => openEditEmployeeModal(selectedEmployee)}
           onOpenAttendanceModal={(empId) => openAttendanceModal(empId)}
