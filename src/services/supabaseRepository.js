@@ -25,6 +25,20 @@ function isMissingDeviceSchemaError(err) {
   );
 }
 
+function isMissingPasswordSchemaError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.code || '');
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === '42883' ||
+    code === 'PGRST202' ||
+    code === 'PGRST205' ||
+    msg.includes('password_change_requests') ||
+    msg.includes('decide_password_change_request')
+  );
+}
+
 function mapOfficeFromDb(row) {
   return {
     id: row.id,
@@ -45,12 +59,14 @@ function assertClient() {
 function mapEmployeeFromDb(row) {
   return {
     id: row.id,
+    nip: row.nip || '',
     name: row.name,
     initials: row.initials,
     role: row.role || 'Karyawan',
     division: row.division || 'Umum',
     email: row.email || '',
     phone: row.phone || '',
+    joinDate: row.join_date || null,
     workSchedule: row.work_schedule || '-',
     offWeekdays: Array.isArray(row.off_weekdays) ? row.off_weekdays : [],
     leaveQuota: Number(row.leave_quota) || 0,
@@ -79,6 +95,26 @@ function mapDeviceChangeRequestFromDb(row) {
     status: row.status || 'Menunggu',
     decisionNote: row.decision_note || '',
     decidedAt: row.decided_at || null,
+    submittedAt: row.created_at ? String(row.created_at).slice(0, 10) : '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapPasswordChangeRequestFromDb(row) {
+  return {
+    id: row.id,
+    kind: 'password',
+    userId: row.user_id,
+    employeeId: row.employee_id,
+    employeeName: row.employee_name,
+    division: row.division || 'Umum',
+    type: 'Ganti Password',
+    reason: row.reason || '',
+    status: row.status || 'Menunggu',
+    decisionNote: row.decision_note || '',
+    decidedAt: row.decided_at || null,
+    expiresAt: row.expires_at || null,
+    usedAt: row.used_at || null,
     submittedAt: row.created_at ? String(row.created_at).slice(0, 10) : '',
     createdAt: row.created_at || '',
   };
@@ -264,12 +300,14 @@ export async function fetchEmployees() {
 export async function saveEmployeeToDb(employeeData) {
   const client = assertClient();
   const payload = {
+    nip: employeeData.nip?.trim() || '',
     name: employeeData.name,
     initials: employeeData.initials,
     role: employeeData.role || 'Karyawan',
     division: employeeData.division || 'Umum',
     email: employeeData.email?.trim() ? employeeData.email.trim() : null,
     phone: employeeData.phone || '',
+    join_date: employeeData.joinDate || null,
     work_schedule: employeeData.workSchedule || '-',
     off_weekdays: Array.isArray(employeeData.offWeekdays) ? employeeData.offWeekdays : [],
     leave_quota: Math.max(0, Number(employeeData.leaveQuota) || 0),
@@ -301,12 +339,14 @@ export async function createEmployeeWithAccountInDb(employeeData) {
   const client = assertClient();
   const { data, error } = await client.functions.invoke('create-employee-account', {
     body: {
+      nip: employeeData.nip?.trim() || '',
       name: employeeData.name,
       initials: employeeData.initials,
       role: employeeData.role || 'Karyawan',
       division: employeeData.division || 'Umum',
       email: employeeData.email?.trim() || '',
       phone: employeeData.phone || '',
+      joinDate: employeeData.joinDate || null,
       workSchedule: employeeData.workSchedule || '-',
       offWeekdays: Array.isArray(employeeData.offWeekdays) ? employeeData.offWeekdays : [],
       leaveQuota: Math.max(0, Number(employeeData.leaveQuota) || 0),
@@ -667,11 +707,153 @@ export async function decideDeviceChangeRequestInDb({
   };
 }
 
+export async function fetchPasswordChangeRequests() {
+  const client = assertClient();
+  const { data, error } = await client
+    .from('password_change_requests')
+    .select('*')
+    .order('created_at', { ascending: false });
+
+  if (error) {
+    if (isMissingPasswordSchemaError(error)) return [];
+    throw error;
+  }
+
+  return (data || []).map(mapPasswordChangeRequestFromDb);
+}
+
+export async function createPasswordChangeRequestInDb(payload) {
+  const client = assertClient();
+  const { data: existingPending, error: checkError } = await client
+    .from('password_change_requests')
+    .select('*')
+    .eq('employee_id', payload.employeeId)
+    .eq('status', 'Menunggu')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (checkError) {
+    if (isMissingPasswordSchemaError(checkError)) {
+      throw new Error(
+        'Fitur izin ganti password belum diaktifkan di database. Jalankan SQL migrasi terbaru di Supabase SQL Editor.'
+      );
+    }
+    throw checkError;
+  }
+
+  if (existingPending) {
+    return mapPasswordChangeRequestFromDb(existingPending);
+  }
+
+  const row = {
+    user_id: payload.userId,
+    employee_id: payload.employeeId,
+    employee_name: payload.employeeName,
+    division: payload.division || 'Umum',
+    reason: payload.reason,
+    status: 'Menunggu',
+  };
+
+  const { data, error } = await client
+    .from('password_change_requests')
+    .insert(row)
+    .select()
+    .single();
+
+  if (error) {
+    if (isMissingPasswordSchemaError(error)) {
+      throw new Error(
+        'Fitur izin ganti password belum diaktifkan di database. Jalankan SQL migrasi terbaru di Supabase SQL Editor.'
+      );
+    }
+    throw error;
+  }
+
+  return mapPasswordChangeRequestFromDb(data);
+}
+
+export async function decidePasswordChangeRequestInDb({
+  requestId,
+  nextStatus,
+  decisionNote,
+}) {
+  const client = assertClient();
+  const { data, error } = await client.rpc('decide_password_change_request', {
+    p_request_id: requestId,
+    p_decision: nextStatus,
+    p_note: decisionNote || null,
+  });
+
+  if (error) {
+    throw mapDecisionRpcError(
+      error,
+      'Gagal memperbarui izin ganti password. Silakan coba lagi.'
+    );
+  }
+  if (!data?.request) {
+    throw new Error('Respons persetujuan ganti password dari server tidak valid.');
+  }
+
+  return {
+    request: mapPasswordChangeRequestFromDb(data.request),
+  };
+}
+
+export async function changeOwnPasswordInDb({
+  requestId,
+  email,
+  currentPassword,
+  newPassword,
+}) {
+  const client = assertClient();
+  const { data, error } = await client.functions.invoke('change-own-password', {
+    body: {
+      requestId,
+      currentPassword,
+      newPassword,
+    },
+  });
+
+  if (error) {
+    let serverMessage = '';
+    try {
+      const errorBody = await error.context?.json?.();
+      serverMessage = errorBody?.error || '';
+    } catch {
+      serverMessage = '';
+    }
+
+    if (serverMessage) {
+      throw new Error(serverMessage);
+    }
+
+    throw new Error(
+      error.message?.includes('Failed to send a request to the Edge Function')
+        ? 'Edge Function change-own-password belum di-deploy di Supabase Dashboard.'
+        : error.message || 'Gagal mengganti password.'
+    );
+  }
+
+  if (!data?.request) {
+    throw new Error('Respons penggantian password dari server tidak lengkap.');
+  }
+
+  if (email) {
+    await client.auth
+      .signInWithPassword({ email, password: newPassword })
+      .catch(() => {});
+  }
+
+  return mapPasswordChangeRequestFromDb(data.request);
+}
+
 export function subscribeToWorkspaceChanges({
   onEmployeesChange,
   onAttendanceChange,
   onRequestsChange,
   onDeviceRequestsChange,
+  onPasswordRequestsChange,
 }) {
   const client = assertClient();
   const channel = client
@@ -695,6 +877,11 @@ export function subscribeToWorkspaceChanges({
       'postgres_changes',
       { event: '*', schema: 'public', table: 'device_change_requests' },
       () => onDeviceRequestsChange?.()
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'password_change_requests' },
+      () => onPasswordRequestsChange?.()
     )
     .subscribe();
 

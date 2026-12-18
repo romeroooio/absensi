@@ -2,16 +2,20 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '../components/layout/AppShell.jsx';
 import { CheckCircleIcon } from '../components/common/Icons.jsx';
 import {
+  changeOwnPasswordInDb,
   createDeviceChangeRequestInDb,
   createEmployeeWithAccountInDb,
   createLeaveRequestInDb,
+  createPasswordChangeRequestInDb,
   decideDeviceChangeRequestInDb,
   decideLeaveRequestInDb,
+  decidePasswordChangeRequestInDb,
   fetchAttendanceRecords,
   fetchDeviceChangeRequests,
   fetchEmployees,
   fetchLeaveRequests,
   fetchOfficesAndShifts,
+  fetchPasswordChangeRequests,
   fetchUserProfile,
   getSession,
   onAuthStateChange,
@@ -57,6 +61,7 @@ function scopeEmployeeWorkspace(profile, data) {
     attendanceRecords: scopeEmployeeRows(profile, data.attendanceRecords, 'employeeId'),
     requests: scopeEmployeeRows(profile, data.requests, 'employeeId'),
     deviceRequests: scopeEmployeeRows(profile, data.deviceRequests, 'employeeId'),
+    passwordRequests: scopeEmployeeRows(profile, data.passwordRequests, 'employeeId'),
   };
 }
 
@@ -80,6 +85,7 @@ export default function App() {
   const [attendanceRecords, setAttendanceRecords] = useState([]);
   const [requests, setRequests] = useState([]);
   const [deviceRequests, setDeviceRequests] = useState([]);
+  const [passwordRequests, setPasswordRequests] = useState([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState('');
   const [profileRetryToken, setProfileRetryToken] = useState(0);
@@ -155,11 +161,19 @@ export default function App() {
     setDataLoading(true);
     setDataError('');
     try {
-      const [dbEmployees, dbAttendance, dbRequests, dbDeviceRequests, dbCatalog] = await Promise.all([
+      const [
+        dbEmployees,
+        dbAttendance,
+        dbRequests,
+        dbDeviceRequests,
+        dbPasswordRequests,
+        dbCatalog,
+      ] = await Promise.all([
         fetchEmployees(),
         fetchAttendanceRecords(),
         fetchLeaveRequests(),
         fetchDeviceChangeRequests(),
+        fetchPasswordChangeRequests(),
         fetchOfficesAndShifts(),
       ]);
       const scoped = scopeEmployeeWorkspace(userProfileRef.current, {
@@ -167,11 +181,13 @@ export default function App() {
         attendanceRecords: dbAttendance,
         requests: dbRequests,
         deviceRequests: dbDeviceRequests,
+        passwordRequests: dbPasswordRequests,
       });
       setEmployees(scoped.employees);
       setAttendanceRecords(scoped.attendanceRecords);
       setRequests(scoped.requests);
       setDeviceRequests(scoped.deviceRequests);
+      setPasswordRequests(scoped.passwordRequests);
       if (dbCatalog.offices.length > 0) setOffices(dbCatalog.offices);
       setOfficeShifts(dbCatalog.shifts);
     } catch (err) {
@@ -193,6 +209,7 @@ export default function App() {
       setAttendanceRecords([]);
       setRequests([]);
       setDeviceRequests([]);
+      setPasswordRequests([]);
       setProfileLoading(false);
       setProfileLoadedForUserId(null);
       setWorkspaceLoadedForUserId(null);
@@ -253,6 +270,15 @@ export default function App() {
         fetchDeviceChangeRequests()
           .then((rows) =>
             setDeviceRequests(
+              scopeEmployeeRows(userProfileRef.current, rows, 'employeeId')
+            )
+          )
+          .catch(() => {});
+      },
+      onPasswordRequestsChange: () => {
+        fetchPasswordChangeRequests()
+          .then((rows) =>
+            setPasswordRequests(
               scopeEmployeeRows(userProfileRef.current, rows, 'employeeId')
             )
           )
@@ -466,6 +492,51 @@ export default function App() {
     } catch (err) {
       showToast(err?.message || 'Gagal memperbarui izin perangkat.');
     }
+  };
+
+  const handleCreatePasswordChangeRequest = async (payload) => {
+    try {
+      const created = await createPasswordChangeRequestInDb(payload);
+      setPasswordRequests((prev) => {
+        const exists = prev.some((item) => item.id === created.id);
+        return exists ? prev : [created, ...prev];
+      });
+      showToast('Permintaan izin ganti password dikirim ke Manajer/HR.');
+      return created;
+    } catch (err) {
+      showToast(err?.message || 'Gagal mengirim izin ganti password.');
+      throw err;
+    }
+  };
+
+  const handlePasswordRequestDecision = async (requestId, nextStatus, decisionNote) => {
+    try {
+      const { request: updatedReq } = await decidePasswordChangeRequestInDb({
+        requestId,
+        nextStatus,
+        decisionNote,
+      });
+      setPasswordRequests((prev) => prev.map((req) => (req.id === requestId ? updatedReq : req)));
+      showToast(`Izin ganti password diperbarui menjadi ${nextStatus}.`);
+    } catch (err) {
+      showToast(err?.message || 'Gagal memperbarui izin ganti password.');
+      throw err;
+    }
+  };
+
+  const handleChangeOwnPassword = async ({ requestId, currentPassword, newPassword }) => {
+    const email = session?.user?.email || currentEmployee?.email || '';
+    const updatedReq = await changeOwnPasswordInDb({
+      requestId,
+      email,
+      currentPassword,
+      newPassword,
+    });
+    setPasswordRequests((prev) =>
+      prev.map((req) => (req.id === requestId ? updatedReq : req))
+    );
+    showToast('Password akun Anda berhasil diperbarui.');
+    return updatedReq;
   };
 
   const handleUpdateOfficeLocation = async (payload) => {
@@ -693,7 +764,8 @@ export default function App() {
   const userRoleLabel = isManager ? 'Manajer / HR' : currentEmployee?.division || 'Karyawan';
   const pendingCount =
     requests.filter((r) => r.status === 'Menunggu').length +
-    deviceRequests.filter((r) => r.status === 'Menunggu').length;
+    deviceRequests.filter((r) => r.status === 'Menunggu').length +
+    passwordRequests.filter((r) => r.status === 'Menunggu').length;
   const effectiveActivePage =
     !isManager && activePage !== 'dashboard' && activePage !== 'my-profile'
       ? 'dashboard'
@@ -792,11 +864,13 @@ export default function App() {
                 <ApprovalsPage
                   requests={requests}
                   deviceRequests={deviceRequests}
+                  passwordRequests={passwordRequests}
                   employees={employees}
                   attendanceRecords={attendanceRecords}
                   offices={offices}
                   onDecision={handleApprovalDecision}
                   onDeviceDecision={handleDeviceRequestDecision}
+                  onPasswordDecision={handlePasswordRequestDecision}
                   onSaveEmployee={handleSaveEmployee}
                   onUpdateOfficeLocation={handleUpdateOfficeLocation}
                 />
@@ -821,6 +895,14 @@ export default function App() {
                       employee={currentEmployee}
                       attendanceRecords={attendanceRecords}
                       requests={requests}
+                      isSelfView
+                      userId={session?.user?.id || null}
+                      userEmail={session?.user?.email || currentEmployee.email || ''}
+                      passwordRequests={passwordRequests.filter(
+                        (item) => item.employeeId === currentEmployee.id
+                      )}
+                      onRequestPasswordChange={handleCreatePasswordChangeRequest}
+                      onChangeOwnPassword={handleChangeOwnPassword}
                       onOpenRequestModal={() => setIsMyLeaveModalOpen(true)}
                     />
                     {isMyLeaveModalOpen && (

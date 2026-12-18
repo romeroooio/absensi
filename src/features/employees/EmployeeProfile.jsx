@@ -2,10 +2,14 @@ import { useMemo, useState } from 'react';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { ChevronLeftIcon, PlusIcon } from '../../components/common/Icons.jsx';
+import PasswordChangeModal from './PasswordChangeModal.jsx';
 import {
   formatFullDateId,
   formatShortDateId,
+  formatWorkTenure,
   getMonthlySummary,
+  getTodayIso,
+  parseIsoDate,
 } from '../../services/attendanceService.js';
 
 const WEEKDAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
@@ -28,6 +32,11 @@ export default function EmployeeProfile({
   employee,
   attendanceRecords,
   requests,
+  isSelfView = false,
+  userId = null,
+  passwordRequests = [],
+  onRequestPasswordChange,
+  onChangeOwnPassword,
   onBack,
   onEditProfile,
   onOpenAttendanceModal,
@@ -36,7 +45,21 @@ export default function EmployeeProfile({
   const monthOptions = useMemo(() => buildMonthOptions(), []);
   const [selectedMonth, setSelectedMonth] = useState(monthOptions[1].value);
   const [selectedDayIso, setSelectedDayIso] = useState(null);
+  const [passwordModalMode, setPasswordModalMode] = useState(null);
   const monthCfg = monthOptions.find((m) => m.value === selectedMonth) || monthOptions[1];
+
+  const nowMs = Date.now();
+  const activePasswordApproval =
+    passwordRequests.find(
+      (item) =>
+        item.status === 'Disetujui' &&
+        !item.usedAt &&
+        item.expiresAt &&
+        Date.parse(item.expiresAt) > nowMs
+    ) || null;
+  const pendingPasswordRequest =
+    passwordRequests.find((item) => item.status === 'Menunggu') || null;
+  const latestPasswordRequest = passwordRequests[0] || null;
 
   const summary = getMonthlySummary(
     employee,
@@ -127,6 +150,10 @@ export default function EmployeeProfile({
 
           <div className="profile-info-list">
             <div>
+              <span>NIP</span>
+              <strong>{employee.nip || '-'}</strong>
+            </div>
+            <div>
               <span>Email</span>
               <strong>{employee.email || '-'}</strong>
             </div>
@@ -135,10 +162,102 @@ export default function EmployeeProfile({
               <strong>{employee.phone || '-'}</strong>
             </div>
             <div>
+              <span>Mulai Kerja</span>
+              <strong>
+                {employee.joinDate
+                  ? parseIsoDate(employee.joinDate).toLocaleDateString('id-ID', {
+                      day: 'numeric',
+                      month: 'long',
+                      year: 'numeric',
+                    })
+                  : '-'}
+              </strong>
+            </div>
+            <div>
+              <span>Masa Kerja</span>
+              <strong>{formatWorkTenure(employee.joinDate, getTodayIso()) || '-'}</strong>
+            </div>
+            <div>
               <span>Jadwal Kerja Mingguan</span>
               <strong>{employee.workSchedule}</strong>
             </div>
           </div>
+
+          {isSelfView && (
+            <>
+              <hr className="profile-divider" />
+              <h3 className="profile-section-title">Keamanan Akun</h3>
+              <div className="modal-info-card modal-info-card--muted" style={{ marginBottom: '10px' }}>
+                {activePasswordApproval ? (
+                  <>
+                    <div className="profile-request-head">
+                      <strong>Izin Ganti Password Aktif</strong>
+                      <StatusBadge status="Disetujui" />
+                    </div>
+                    <p className="modal-info-meta" style={{ marginTop: '6px' }}>
+                      Berlaku sekali pakai hingga{' '}
+                      {new Date(activePasswordApproval.expiresAt).toLocaleString('id-ID', {
+                        day: 'numeric',
+                        month: 'short',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                      .
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ marginTop: '10px', width: '100%' }}
+                      onClick={() => setPasswordModalMode('change')}
+                    >
+                      Atur Password Baru
+                    </button>
+                  </>
+                ) : pendingPasswordRequest ? (
+                  <>
+                    <div className="profile-request-head">
+                      <strong>Permintaan Ganti Password</strong>
+                      <StatusBadge status="Menunggu" />
+                    </div>
+                    <p className="modal-info-meta" style={{ marginTop: '6px' }}>
+                      Menunggu persetujuan Manajer/HR. Tombol pengaturan password akan terbuka setelah disetujui.
+                    </p>
+                    <div className="profile-request-reason" style={{ marginTop: '6px' }}>
+                      {pendingPasswordRequest.reason}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="modal-info-meta">
+                      {latestPasswordRequest?.usedAt
+                        ? `Password terakhir diubah pada ${new Date(
+                            latestPasswordRequest.usedAt
+                          ).toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'long',
+                            year: 'numeric',
+                          })}.`
+                        : latestPasswordRequest?.status === 'Ditolak'
+                          ? `Pengajuan terakhir ditolak HR${
+                              latestPasswordRequest.decisionNote
+                                ? `: ${latestPasswordRequest.decisionNote}`
+                                : '.'
+                            }`
+                          : 'Perlu mengganti password akun? Ajukan izin ke Manajer/HR terlebih dahulu.'}
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ marginTop: '10px', width: '100%' }}
+                      onClick={() => setPasswordModalMode('request')}
+                    >
+                      Ajukan Izin Ganti Password
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
 
           <hr className="profile-divider" />
 
@@ -258,6 +377,26 @@ export default function EmployeeProfile({
           </div>
         </section>
       </div>
+
+      {isSelfView && passwordModalMode && (
+        <PasswordChangeModal
+          key={`${passwordModalMode}-${activePasswordApproval?.id || 'req'}`}
+          mode={passwordModalMode}
+          isOpen={Boolean(passwordModalMode)}
+          onClose={() => setPasswordModalMode(null)}
+          activeRequest={activePasswordApproval}
+          onSubmitRequest={(reason) =>
+            onRequestPasswordChange?.({
+              userId,
+              employeeId: employee.id,
+              employeeName: employee.name,
+              division: employee.division || 'Umum',
+              reason,
+            })
+          }
+          onChangePassword={onChangeOwnPassword}
+        />
+      )}
     </div>
   );
 }

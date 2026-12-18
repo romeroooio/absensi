@@ -65,6 +65,17 @@ function clampInteger(value: unknown, min: number, max: number): number {
   return Math.min(max, Math.max(min, Math.trunc(num)));
 }
 
+function isValidIsoDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [y, m, d] = value.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  );
+}
+
 Deno.serve(async (req: Request) => {
   const origin = normalizeOrigin(req.headers.get('Origin'));
   const allowedOrigins = readAllowedOrigins();
@@ -155,6 +166,8 @@ Deno.serve(async (req: Request) => {
     }
 
     const body = rawBody;
+    const nip = String(body.nip || '').trim();
+    const joinDateInput = body.joinDate ? String(body.joinDate).trim() : '';
     const name = String(body.name || '').trim();
     const role = String(body.role || '').trim() || 'Karyawan';
     const division = String(body.division || '').trim() || 'Umum';
@@ -185,6 +198,13 @@ Deno.serve(async (req: Request) => {
     if (!name) {
       return respond({ error: 'Nama lengkap karyawan wajib diisi.' }, 400);
     }
+    if (nip.length > 50) {
+      return respond({ error: 'NIP maksimal 50 karakter.' }, 400);
+    }
+    if (joinDateInput && !isValidIsoDate(joinDateInput)) {
+      return respond({ error: 'Format tanggal mulai kerja tidak valid.' }, 400);
+    }
+    const joinDate = joinDateInput || null;
     if (name.length > 150) {
       return respond({ error: 'Nama lengkap karyawan terlalu panjang.' }, 400);
     }
@@ -245,6 +265,8 @@ Deno.serve(async (req: Request) => {
     const { data: createdEmployee, error: empError } = await supabaseAdmin
       .from('employees')
       .insert({
+        nip,
+        join_date: joinDate,
         name,
         initials: String(body.initials || '').trim().slice(0, 10) || computeInitials(name),
         role,

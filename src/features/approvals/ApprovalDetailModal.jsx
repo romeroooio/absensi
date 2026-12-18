@@ -12,12 +12,15 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
 
   const isSubmitting = Boolean(submittingDecision);
   const isDeviceRequest = request.kind === 'device';
-  const duration = isDeviceRequest ? 0 : countDurationDays(request.startDate, request.endDate);
-  const dateRangeText = isDeviceRequest
-    ? formatFullDateId(request.submittedAt)
-    : request.startDate === request.endDate
-      ? formatFullDateId(request.startDate)
-      : `${formatShortDateId(request.startDate)} – ${formatShortDateId(request.endDate)}`;
+  const isPasswordRequest = request.kind === 'password';
+  const duration =
+    isDeviceRequest || isPasswordRequest ? 0 : countDurationDays(request.startDate, request.endDate);
+  const dateRangeText =
+    isDeviceRequest || isPasswordRequest
+      ? formatFullDateId(request.submittedAt)
+      : request.startDate === request.endDate
+        ? formatFullDateId(request.startDate)
+        : `${formatShortDateId(request.startDate)} – ${formatShortDateId(request.endDate)}`;
 
   const handleApprove = async () => {
     if (isSubmitting) return;
@@ -26,7 +29,9 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
     try {
       const defaultApproveNote = isDeviceRequest
         ? 'Perangkat baru disetujui oleh HR.'
-        : 'Disetujui oleh HR.';
+        : isPasswordRequest
+          ? 'Izin ganti password disetujui oleh HR (berlaku 24 jam).'
+          : 'Disetujui oleh HR.';
       await onDecision(request.id, 'Disetujui', note.trim() || defaultApproveNote);
     } finally {
       setSubmittingDecision(null);
@@ -52,7 +57,13 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
     <Modal
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
-      title={isDeviceRequest ? 'Tinjau Izin Perangkat Baru' : 'Tinjau Pengajuan'}
+      title={
+        isDeviceRequest
+          ? 'Tinjau Izin Perangkat Baru'
+          : isPasswordRequest
+            ? 'Tinjau Izin Ganti Password'
+            : 'Tinjau Pengajuan'
+      }
       subtitle={`Diajukan oleh ${request.employeeName} · ${request.division}`}
       footer={
         request.status === 'Menunggu' ? (
@@ -77,6 +88,31 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
               {submittingDecision === 'approve' ? 'Menyimpan...' : 'Setujui'}
             </button>
           </>
+        ) : isPasswordRequest ? (
+          <div className="form-row-2">
+            <div className="modal-info-card">
+              <span className="modal-info-label">Tanggal Pengajuan</span>
+              <span className="modal-info-value">{dateRangeText}</span>
+              <div className="modal-info-meta">
+                Password baru diatur sendiri oleh karyawan setelah disetujui (tidak disimpan di database).
+              </div>
+            </div>
+
+            <div className="modal-info-card">
+              <span className="modal-info-label">Masa Berlaku Izin</span>
+              <span className="modal-info-value">
+                {request.status === 'Menunggu'
+                  ? 'Sekali pakai (24 jam setelah disetujui)'
+                  : request.status === 'Ditolak'
+                    ? 'Ditolak oleh HR'
+                    : request.usedAt
+                      ? 'Sudah dipakai karyawan'
+                      : request.expiresAt && Date.parse(request.expiresAt) <= Date.now()
+                        ? 'Kedaluwarsa (lewat 24 jam)'
+                        : 'Aktif (belum dipakai)'}
+              </span>
+            </div>
+          </div>
         ) : (
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Tutup
@@ -126,6 +162,31 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
               </div>
             </div>
           </>
+        ) : isPasswordRequest ? (
+          <div className="form-row-2">
+            <div className="modal-info-card">
+              <span className="modal-info-label">Tanggal Pengajuan</span>
+              <span className="modal-info-value">{dateRangeText}</span>
+              <div className="modal-info-meta">
+                Password baru diatur sendiri oleh karyawan setelah disetujui (tidak disimpan di database).
+              </div>
+            </div>
+
+            <div className="modal-info-card">
+              <span className="modal-info-label">Masa Berlaku Izin</span>
+              <span className="modal-info-value">
+                {request.status === 'Menunggu'
+                  ? 'Sekali pakai (24 jam setelah disetujui)'
+                  : request.status === 'Ditolak'
+                    ? 'Ditolak oleh HR'
+                    : request.usedAt
+                      ? 'Sudah dipakai karyawan'
+                      : request.expiresAt && Date.parse(request.expiresAt) <= Date.now()
+                        ? 'Kedaluwarsa (lewat 24 jam)'
+                        : 'Aktif (belum dipakai)'}
+              </span>
+            </div>
+          </div>
         ) : (
           <div className="form-row-2">
             <div className="modal-info-card">
@@ -166,6 +227,31 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
                 {error}
               </div>
             )}
+          </div>
+        ) : isPasswordRequest ? (
+          <div className="form-row-2">
+            <div className="modal-info-card">
+              <span className="modal-info-label">Tanggal Pengajuan</span>
+              <span className="modal-info-value">{dateRangeText}</span>
+              <div className="modal-info-meta">
+                Password baru diatur sendiri oleh karyawan setelah disetujui (tidak disimpan di database).
+              </div>
+            </div>
+
+            <div className="modal-info-card">
+              <span className="modal-info-label">Masa Berlaku Izin</span>
+              <span className="modal-info-value">
+                {request.status === 'Menunggu'
+                  ? 'Sekali pakai (24 jam setelah disetujui)'
+                  : request.status === 'Ditolak'
+                    ? 'Ditolak oleh HR'
+                    : request.usedAt
+                      ? 'Sudah dipakai karyawan'
+                      : request.expiresAt && Date.parse(request.expiresAt) <= Date.now()
+                        ? 'Kedaluwarsa (lewat 24 jam)'
+                        : 'Aktif (belum dipakai)'}
+              </span>
+            </div>
           </div>
         ) : (
           request.decisionNote && (

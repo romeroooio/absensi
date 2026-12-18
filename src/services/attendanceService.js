@@ -263,3 +263,50 @@ export function getMonthlySummary(
     calendarDays,
   };
 }
+
+function isValidIsoCalendarDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr))) return false;
+  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+/** Menghitung masa kerja (Tahun, Bulan, Hari) secara kalender dari tanggal mulai kerja hingga tanggal referensi. */
+export function calculateWorkTenure(joinDateIso, referenceDateIso = getTodayIso()) {
+  if (!isValidIsoCalendarDate(joinDateIso) || !isValidIsoCalendarDate(referenceDateIso)) {
+    return null;
+  }
+  if (joinDateIso > referenceDateIso) {
+    return null;
+  }
+
+  const start = parseIsoDate(joinDateIso);
+  const end = parseIsoDate(referenceDateIso);
+
+  let years = end.getFullYear() - start.getFullYear();
+  let months = end.getMonth() - start.getMonth();
+  let days = end.getDate() - start.getDate();
+
+  if (days < 0) {
+    const prevMonthLastDay = new Date(end.getFullYear(), end.getMonth(), 0).getDate();
+    days = end.getDate() + (prevMonthLastDay - Math.min(start.getDate(), prevMonthLastDay));
+    months -= 1;
+  }
+
+  if (months < 0) {
+    months += 12;
+    years -= 1;
+  }
+
+  return {
+    years,
+    months,
+    days,
+    label: `${years} Tahun, ${months} Bulan, ${days} Hari`,
+  };
+}
+
+export function formatWorkTenure(joinDateIso, referenceDateIso = getTodayIso()) {
+  const result = calculateWorkTenure(joinDateIso, referenceDateIso);
+  return result ? result.label : '';
+}

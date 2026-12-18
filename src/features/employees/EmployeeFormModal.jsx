@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
-import { getInitials } from '../../services/attendanceService.js';
+import { formatWorkTenure, getInitials, getTodayIso } from '../../services/attendanceService.js';
 
 const WEEKDAY_OPTIONS = [
   { value: 1, label: 'Sen' },
@@ -21,11 +21,13 @@ export default function EmployeeFormModal({
 }) {
   const isEditing = Boolean(employee);
 
+  const [nip, setNip] = useState(employee?.nip || '');
   const [name, setName] = useState(employee?.name || '');
   const [role, setRole] = useState(employee?.role || '');
   const [division, setDivision] = useState(employee?.division || '');
   const [email, setEmail] = useState(employee?.email || '');
   const [phone, setPhone] = useState(employee?.phone || '');
+  const [joinDate, setJoinDate] = useState(employee?.joinDate || '');
   const [workSchedule, setWorkSchedule] = useState(
     employee?.workSchedule || 'Sen–Jum, 08:30–17:30'
   );
@@ -60,6 +62,16 @@ export default function EmployeeFormModal({
     if (!role.trim()) nextErrors.role = 'Jabatan wajib diisi.';
     if (!division.trim()) nextErrors.division = 'Divisi wajib diisi.';
     if (!workSchedule.trim()) nextErrors.workSchedule = 'Jadwal kerja wajib diisi.';
+
+    const trimmedNip = nip.trim();
+    if (trimmedNip.length > 50) {
+      nextErrors.nip = 'NIP maksimal 50 karakter.';
+    }
+
+    const trimmedJoinDate = joinDate.trim();
+    if (trimmedJoinDate && !/^\d{4}-\d{2}-\d{2}$/.test(trimmedJoinDate)) {
+      nextErrors.joinDate = 'Format tanggal mulai kerja tidak valid.';
+    }
 
     const trimmedEmail = email.trim();
     if (!isEditing && createAccount && !trimmedEmail) {
@@ -107,12 +119,14 @@ export default function EmployeeFormModal({
     const trimmedName = name.trim();
     const payload = {
       id: employee?.id || null,
+      nip: nip.trim(),
       name: trimmedName,
       initials: getInitials(trimmedName),
       role: role.trim(),
       division: division.trim(),
       email: email.trim(),
       phone: phone.trim(),
+      joinDate: joinDate.trim() || null,
       workSchedule: workSchedule.trim(),
       offWeekdays,
       leaveQuota: Math.max(0, Number(leaveQuota) || 0),
@@ -240,6 +254,46 @@ export default function EmployeeFormModal({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
             />
+          </div>
+        </div>
+
+        <div className="form-row-2">
+          <div className="form-field">
+            <label htmlFor="emp-nip">NIP (Opsional)</label>
+            <input
+              id="emp-nip"
+              type="text"
+              maxLength={50}
+              placeholder="Contoh: GSU-001"
+              value={nip}
+              onChange={(e) => {
+                setNip(e.target.value);
+                setErrors((prev) => ({ ...prev, nip: undefined }));
+              }}
+            />
+            {errors.nip && <div className="field-error">{errors.nip}</div>}
+          </div>
+
+          <div className="form-field">
+            <label htmlFor="emp-join-date">Tanggal Mulai Kerja (Opsional)</label>
+            <input
+              id="emp-join-date"
+              type="date"
+              value={joinDate}
+              onChange={(e) => {
+                setJoinDate(e.target.value);
+                setErrors((prev) => ({ ...prev, joinDate: undefined }));
+              }}
+            />
+            {errors.joinDate ? (
+              <div className="field-error">{errors.joinDate}</div>
+            ) : joinDate ? (
+              <p className="modal-info-meta">
+                {joinDate > getTodayIso()
+                  ? 'Tanggal mulai kerja di masa mendatang.'
+                  : `Masa kerja saat ini: ${formatWorkTenure(joinDate) || '-'}`}
+              </p>
+            ) : null}
           </div>
         </div>
 

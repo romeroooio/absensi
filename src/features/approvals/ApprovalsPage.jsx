@@ -4,6 +4,7 @@ import { MapPinIcon, PlusIcon, SearchIcon } from '../../components/common/Icons.
 import {
   countDurationDays,
   formatShortDateId,
+  formatWorkTenure,
   getRecapPeriodDays,
   getTodayIso,
   parseIsoDate,
@@ -18,6 +19,7 @@ const KIND_FILTERS = [
   { value: 'all', label: 'Semua' },
   { value: 'leave', label: 'Cuti & Izin' },
   { value: 'device', label: 'Perangkat' },
+  { value: 'password', label: 'Ganti Password' },
 ];
 
 const EN_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -130,7 +132,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
   const hasEmployees = employees.length > 0;
   const empCols = hasEmployees
     ? employees
-    : [{ id: '', nip: '', name: '', offWeekdays: [] }];
+    : [{ id: '', nip: '', name: '', joinDate: null, offWeekdays: [] }];
   const empColCount = empCols.length;
   const titleSpan = Math.max(12, 3 + empColCount);
   const lastDataRow = 4 + days.length;
@@ -328,10 +330,12 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
         empCells;
     } else if (rowNum === joinRow) {
       const joinCells = empCols
-        .map(
-          () =>
-            `<td style="${borderCell} background-color:#FFFF00; color:#000000; mso-number-format:'dd-mmm-yyyy';"></td>`
-        )
+        .map((emp) => {
+          const joinLabel = emp.joinDate ? formatExcelDate(emp.joinDate) : '';
+          return `<td style="${borderCell} background-color:#FFFF00; color:#000000; mso-number-format:'dd-mmm-yyyy';">${escapeHtml(
+            joinLabel
+          )}</td>`;
+        })
         .join('');
       leftHtml =
         `<td style="${plainCell}"></td>` +
@@ -340,12 +344,13 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
         joinCells;
     } else if (rowNum === tenureRow) {
       const tenureCells = empCols
-        .map((_, empIdx) => {
+        .map((emp, empIdx) => {
           const empCol = toExcelCol(4 + empIdx);
-          const fmla = `=IF(${empCol}${joinRow}="","",DATEDIF(${empCol}${joinRow},$B$3,"Y")&" Tahun, "&DATEDIF(${empCol}${joinRow},$B$3,"YM")&" Bulan, "&DATEDIF(${empCol}${joinRow},$B$3,"MD")&" Hari")`;
+          const fmla = `=IF(OR(${empCol}${joinRow}="",${empCol}${joinRow}>$B$3),"",DATEDIF(${empCol}${joinRow},$B$3,"Y")&" Tahun, "&DATEDIF(${empCol}${joinRow},$B$3,"YM")&" Bulan, "&DATEDIF(${empCol}${joinRow},$B$3,"MD")&" Hari")`;
+          const tenureFallback = emp.joinDate ? formatWorkTenure(emp.joinDate, endDateIso) : '';
           return `<td style="${borderCell} background-color:#C5E0B3; color:#000000;" x:fmla="${escapeHtml(
             fmla
-          )}"></td>`;
+          )}">${escapeHtml(tenureFallback)}</td>`;
         })
         .join('');
       leftHtml =
@@ -383,11 +388,13 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
 export default function ApprovalsPage({
   requests,
   deviceRequests = [],
+  passwordRequests = [],
   employees = [],
   attendanceRecords = [],
   offices = [],
   onDecision,
   onDeviceDecision,
+  onPasswordDecision,
   onSaveEmployee,
   onUpdateOfficeLocation,
 }) {
@@ -401,6 +408,7 @@ export default function ApprovalsPage({
   const allRequests = [
     ...requests.map((req) => ({ ...req, kind: 'leave' })),
     ...deviceRequests.map((req) => ({ ...req, kind: 'device' })),
+    ...passwordRequests.map((req) => ({ ...req, kind: 'password' })),
   ].sort((a, b) =>
     String(b.createdAt || b.submittedAt || '').localeCompare(
       String(a.createdAt || a.submittedAt || '')
@@ -428,7 +436,7 @@ export default function ApprovalsPage({
 
   const emptyRequestMessage =
     allRequests.length === 0
-      ? 'Belum ada pengajuan cuti, izin sakit, atau izin perangkat.'
+      ? 'Belum ada pengajuan cuti, izin sakit, izin perangkat, atau ganti password.'
       : searchQuery.trim() || kindFilter !== 'all'
         ? 'Tidak ada pengajuan yang sesuai dengan filter.'
         : `Belum ada pengajuan dengan status ${activeTab}.`;
@@ -438,6 +446,8 @@ export default function ApprovalsPage({
   const handleDecision = async (requestId, nextStatus, note) => {
     if (selectedRequest?.kind === 'device') {
       await onDeviceDecision?.(requestId, nextStatus, note);
+    } else if (selectedRequest?.kind === 'password') {
+      await onPasswordDecision?.(requestId, nextStatus, note);
     } else {
       await onDecision(requestId, nextStatus, note);
     }
@@ -489,7 +499,7 @@ export default function ApprovalsPage({
       <div className="page-header">
         <div>
           <h1>Persetujuan HR</h1>
-          <p>Tinjau pengajuan cuti, izin sakit, dan izin perangkat baru karyawan</p>
+          <p>Tinjau pengajuan cuti, izin sakit, izin perangkat baru, dan ganti password karyawan</p>
         </div>
         <div className="page-header-actions">
           <button
@@ -590,12 +600,25 @@ export default function ApprovalsPage({
               ) : (
                 filteredRequests.map((req) => {
                   const isDevice = req.kind === 'device';
-                  const duration = isDevice ? 0 : countDurationDays(req.startDate, req.endDate);
-                  const dateLabel = isDevice
-                    ? formatShortDateId(req.submittedAt)
-                    : req.startDate === req.endDate
-                      ? formatShortDateId(req.startDate)
-                      : `${formatShortDateId(req.startDate)} – ${formatShortDateId(req.endDate)}`;
+                  const isPassword = req.kind === 'password';
+                  const duration =
+                    isDevice || isPassword ? 0 : countDurationDays(req.startDate, req.endDate);
+                  const dateLabel =
+                    isDevice || isPassword
+                      ? formatShortDateId(req.submittedAt)
+                      : req.startDate === req.endDate
+                        ? formatShortDateId(req.startDate)
+                        : `${formatShortDateId(req.startDate)} – ${formatShortDateId(req.endDate)}`;
+                  const passwordSubmeta =
+                    req.status === 'Menunggu'
+                      ? 'Menunggu izin HR'
+                      : req.status === 'Ditolak'
+                        ? 'Ditolak HR'
+                        : req.usedAt
+                          ? 'Sudah dipakai'
+                          : req.expiresAt && Date.parse(req.expiresAt) <= Date.now()
+                            ? 'Kedaluwarsa'
+                            : 'Aktif (24 jam)';
 
                   return (
                     <tr key={`${req.kind}-${req.id}`}>
@@ -618,7 +641,11 @@ export default function ApprovalsPage({
                       <td>
                         <div>{dateLabel}</div>
                         <div className="table-submeta">
-                          {isDevice ? req.requestedDeviceLabel : `${duration} hari`}
+                          {isDevice
+                            ? req.requestedDeviceLabel
+                            : isPassword
+                              ? passwordSubmeta
+                              : `${duration} hari`}
                         </div>
                       </td>
                       <td>

@@ -157,6 +157,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
    - Disinkronkan ke `supabase/schema.sql` agar setup proyek baru tetap lengkap dalam satu kali eksekusi.
 2. Ingat: kode lokal yang terhubung ke Supabase live akan membaca tabel live (`offices`, `office_shifts`, dll.). Pastikan migrasi SQL sudah dijalankan di Supabase SQL Editor saat mengetes fitur yang bergantung pada tabel/kolom/RPC baru.
 3. Urutan migrasi hardening setelah `20261216_cleanup_indexes.sql`: `20261217_security_hardening_p0.sql` (RLS ketat, `submit_qr_attendance`, geofence fail-closed) lalu `20261218_transactions_p1.sql` (`decide_leave_request` & `decide_device_change_request` atomik). RPC persetujuan hanya untuk `private.is_manager()` dan menolak keputusan ulang.
+4. Migrasi `20261219_employee_tenure_and_nip.sql` menambahkan kolom opsional `employees.nip` (`text`, default `''`) dan `employees.join_date` (`date`) untuk input NIP, tampilan masa kerja real-time di `EmployeeProfile.jsx`, serta pengisian baris `Mulai Kerja` & `MASA KERJA` pada ekspor `.xls` di `ApprovalsPage.jsx`.
+5. Migrasi `20261220_password_change_requests.sql` menambahkan tabel `public.password_change_requests`, RLS ketat, Realtime, serta RPC atomik `public.decide_password_change_request` untuk alur izin ganti password (sekali pakai, berlaku 24 jam, tanpa menyimpan password di tabel DB) yang dieksekusi lewat Edge Function `change-own-password` (`verify_jwt: true`).
 
 ---
 
