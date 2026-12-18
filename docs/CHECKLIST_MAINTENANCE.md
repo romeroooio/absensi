@@ -47,6 +47,11 @@ Kerjakan bertahap setelah trial berjalan / sebelum data menumpuk besar:
 ### Mingguan / Saat Libur Panjang
 - Pastikan ada minimal 1 aktivitas ke aplikasi dalam rentang 7 hari agar database Supabase Free tidak terkena **auto-pause**.
 
+### 2 Mingguan (Jadwal Utama: 1x Setiap 2 Minggu)
+- Jalankan audit penuh menggunakan **Prompt Pemeliharaan Rutin** pada bagian `## 4` di bawah (mulai setelah masa trial tanggal 27, lalu rutin 1x setiap 2 minggu).
+- Buka halaman **Supabase Usage** (`https://supabase.com/dashboard/org/fgsuzuspeielroqgpvqm/usage`) dan ambil screenshot bila ingin dibacakan sekalian dengan metrik Egress bulanan.
+- Evaluasi kendala lapangan dari cabang (akurasi GPS / izin perangkat) dan tindak lanjuti segera jika ada karyawan resign agar akun loginnya ikut dirapikan.
+
 ### Bulanan (1x di Akhir Bulan)
 - **Backup laporan:** HR ekspor rekap `.xls` bulanan dan simpan di Google Drive/penyimpanan kantor.
 - **Cek Supabase Usage** (`https://supabase.com/dashboard/org/fgsuzuspeielroqgpvqm/usage`):
@@ -67,3 +72,41 @@ Kerjakan bertahap setelah trial berjalan / sebelum data menumpuk besar:
 - Egress Supabase konsisten > 80% (4 GB/bulan) meskipun query sudah difilter per periode.
 - Database > 400 MB meskipun data lama sudah diarsipkan.
 - Sudah dipakai operasional penuh jangka panjang yang membutuhkan: domain custom, backup otomatis harian (PITR), bebas auto-pause, serta lisensi komersial resmi.
+
+---
+
+## 4. Prompt Pemeliharaan Rutin (1x Setiap 2 Minggu — Siap Copy-Paste)
+
+Salin prompt di bawah ini setiap kali menjalankan pemeliharaan rutin 2 mingguan (boleh sambil melampirkan screenshot halaman Supabase Usage / Vercel):
+
+```text
+Lakukan pemeliharaan & audit menyeluruh (rutin 2 mingguan) untuk proyek GSU Absensi dengan mengacu pada AGENTS.md dan docs/CHECKLIST_MAINTENANCE.md (Supabase project_id: jrimtmhxdxfocmcbatse, org: fgsuzuspeielroqgpvqm).
+
+Jalankan pemeriksaan berikut secara lengkap:
+1. Usage Storage & Database (Supabase):
+   - Cek ukuran database total (vs batas 500 MB), File Storage (vs 1 GB), jumlah baris seluruh tabel public, dan jumlah akun auth.users.
+   - Cek konsistensi akun: apakah ada akun auth.users / user_profiles yang tidak terhubung ke employees atau perlu dirapikan.
+
+2. Trafik API, Error, & Efisiensi Egress:
+   - Periksa log terbaru (edge_logs, postgres_logs, realtime_logs, function_edge_logs) untuk mendeteksi lonjakan request tidak wajar, error 4xx/5xx, atau endpoint yang boros Egress.
+   - Jika saya melampirkan screenshot halaman Supabase Usage / Vercel, ikut analisis angka Egress bulanan & batas paket gratisnya.
+
+3. Audit Keamanan & Performa:
+   - Jalankan Supabase Advisors (security & performance) dan laporkan jika ada celah RLS, fungsi, atau indeks yang perlu diperbaiki.
+   - Periksa konfigurasi koordinat & radius GPS 6 kantor (pastikan semua terisi dan radiusnya wajar untuk operasional).
+
+4. Kesehatan Kode & Dependensi:
+   - Jalankan npm audit untuk cek celah keamanan dependensi kritis.
+   - Pastikan npm run build berjalan sukses tanpa error dan cek git status agar repo tetap bersih.
+
+5. Kebersihan & Retensi Data:
+   - Cek apakah ada pengajuan Menunggu yang menumpuk.
+   - Cek apakah ada log lama (device_change_requests / password_change_requests selesai > 6 bulan) yang sudah waktunya dibersihkan (jangan pernah menyentuh data cuti tanpa izin saya).
+
+Aturan laporan:
+- Jelaskan hasil tiap poin dengan bahasa Indonesia yang sangat sederhana dan ringkas, beri status jelas (AMAN / PERLU PERHATIAN / SEGERA PERBAIKI).
+- JANGAN langsung menghapus data database atau mengubah kode terlebih dahulu; tampilkan dulu temuan + rekomendasi terbaiknya, lalu tunggu persetujuan saya untuk eksekusi.
+
+Catatan tambahan dari lapangan (opsional):
+- [Tulis keluhan trial / karyawan resign / atau hapus baris ini jika tidak ada]
+```
