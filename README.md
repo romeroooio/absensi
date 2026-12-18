@@ -117,3 +117,4 @@ Proyek ini sudah dilengkapi [`vercel.json`](./vercel.json) untuk SPA rewrite (`/
 - [`docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md`](./docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md) — Manajemen akun HR & karyawan
 - [`docs/ROLE_BASED_DASHBOARD_FLOW.md`](./docs/ROLE_BASED_DASHBOARD_FLOW.md) — Alur akses berdasarkan peran
 - [`docs/PANDUAN_DEPLOY_VERCEL.md`](./docs/PANDUAN_DEPLOY_VERCEL.md) — Panduan deploy ke Vercel
+- [`docs/CHECKLIST_MAINTENANCE.md`](./docs/CHECKLIST_MAINTENANCE.md) — Checklist maintenance rutin & optimasi biaya (Supabase Free + Vercel Hobby)

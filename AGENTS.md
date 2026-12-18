@@ -92,7 +92,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 │   ├── migrations/                  # Skrip migrasi inkremental bertanggal (YYYYMMDD_*.sql)
 │   └── functions/
 │       └── create-employee-account/ # Edge Function Supabase untuk buat akun karyawan baru
-└── docs/                            # Dokumentasi setup, role, & deployment
+└── docs/                            # Dokumentasi setup, role, deployment, & checklist maintenance (CHECKLIST_MAINTENANCE.md)
 ```
 
 ---
