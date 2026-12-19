@@ -86,7 +86,8 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
      12. `20261224_late_grace_30_minutes.sql`
      13. `20261225_checkin_open_10_minutes_before.sql`
      14. `20261226_temporarily_disable_device_binding.sql`
-   - Deploy Edge Functions [`create-employee-account`](./supabase/functions/create-employee-account/index.ts) dan [`change-own-password`](./supabase/functions/change-own-password/index.ts) dengan `verify_jwt: true`.
+     15. `20261227_data_integrity_hardening.sql`
+   - Deploy Edge Functions [`create-employee-account`](./supabase/functions/create-employee-account/index.ts) dan [`change-own-password`](./supabase/functions/change-own-password/index.ts) dengan `verify_jwt: true` (dinyatakan di [`supabase/config.toml`](./supabase/config.toml)).
      - *(Opsional)* Set secret **`ALLOWED_ORIGINS`** (daftar origin dipisah koma) bila menggunakan domain kustom/preview baru; jika belum diset, kedua function otomatis memakai fallback allowlist produksi (`https://absensi-psi-nine.vercel.app`, URL preview Vercel proyek ini, serta `http://localhost` / `http://127.0.0.1`).
    - Tambahkan akun Manajer/HR dan profil awal mengikuti panduan di [`docs/SUPABASE_SETUP.md`](./docs/SUPABASE_SETUP.md) dan [`docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md`](./docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md).
 
