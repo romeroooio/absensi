@@ -65,7 +65,7 @@ function mapOfficeFromDb(row) {
 
 function assertClient() {
   if (!supabase) {
-    throw new Error('Konfigurasi Supabase belum tersedia di .env.local.');
+    throw new Error('Layanan belum siap. Hubungi Manajer/HR.');
   }
   return supabase;
 }
@@ -295,9 +295,7 @@ export async function updateOfficeLocationInDb({
 
   if (error) {
     if (isMissingGeoColumnsError(error)) {
-      throw new Error(
-        'Kolom koordinat & radius belum ada di tabel public.offices. Jalankan SQL migrasi supabase/migrations/20261213_office_geofence.sql di Supabase SQL Editor terlebih dahulu.'
-      );
+      throw new Error('Layanan lokasi GPS kantor belum siap. Hubungi Manajer/HR.');
     }
     throw error;
   }
@@ -397,7 +395,7 @@ export async function createEmployeeWithAccountInDb(employeeData) {
 
     throw new Error(
       error.message?.includes('Failed to send a request to the Edge Function')
-        ? 'Edge Function create-employee-account belum di-deploy di Supabase Dashboard.'
+        ? 'Layanan pembuatan akun belum siap. Hubungi Manajer/HR.'
         : error.message || 'Gagal membuat akun karyawan.'
     );
   }
@@ -497,7 +495,7 @@ function mapAttendanceRpcError(err) {
 
   if (isMissingDeviceSchemaError(err)) {
     return new Error(
-      'Fitur keamanan absensi belum diaktifkan di database. Jalankan SQL migrasi terbaru di Supabase SQL Editor.'
+      'Layanan absensi belum siap. Hubungi Manajer/HR.'
     );
   }
 
@@ -510,7 +508,7 @@ function mapDecisionRpcError(err, fallbackMessage) {
 
   if (err?.code === 'PGRST202' || isMissingDeviceSchemaError(err)) {
     return new Error(
-      'Fitur persetujuan atomik belum diaktifkan di database. Jalankan SQL migrasi terbaru di Supabase SQL Editor.'
+      'Layanan persetujuan belum siap. Hubungi Manajer/HR.'
     );
   }
 
@@ -570,12 +568,18 @@ export async function recordQrCheckOutToDb({
   return mapAttendanceFromDb(data);
 }
 
-export async function fetchLeaveRequests() {
+export async function fetchLeaveRequests({ employeeId } = {}) {
   const client = assertClient();
-  const { data, error } = await client
+  let query = client
     .from('leave_requests')
     .select(LEAVE_REQUEST_COLUMNS)
     .order('created_at', { ascending: false });
+
+  if (employeeId) {
+    query = query.eq('employee_id', employeeId);
+  }
+
+  const { data, error } = await query;
 
   if (error) throw error;
   return (data || []).map(mapLeaveRequestFromDb);
@@ -687,7 +691,7 @@ export async function createDeviceChangeRequestInDb(payload) {
   if (checkError) {
     if (isMissingDeviceSchemaError(checkError)) {
       throw new Error(
-        'Fitur kunci perangkat belum diaktifkan di database. Jalankan SQL supabase/migrations/20261214_device_binding.sql di Supabase SQL Editor.'
+        'Layanan izin perangkat belum siap. Hubungi Manajer/HR.'
       );
     }
     throw checkError;
@@ -719,7 +723,7 @@ export async function createDeviceChangeRequestInDb(payload) {
   if (error) {
     if (isMissingDeviceSchemaError(error)) {
       throw new Error(
-        'Fitur kunci perangkat belum diaktifkan di database. Jalankan SQL supabase/migrations/20261214_device_binding.sql di Supabase SQL Editor.'
+        'Layanan izin perangkat belum siap. Hubungi Manajer/HR.'
       );
     }
     throw error;
@@ -759,12 +763,18 @@ export async function decideDeviceChangeRequestInDb({
   };
 }
 
-export async function fetchPasswordChangeRequests() {
+export async function fetchPasswordChangeRequests({ employeeId } = {}) {
   const client = assertClient();
-  const { data, error } = await client
+  let query = client
     .from('password_change_requests')
     .select(PASSWORD_REQUEST_COLUMNS)
     .order('created_at', { ascending: false });
+
+  if (employeeId) {
+    query = query.eq('employee_id', employeeId);
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     if (isMissingPasswordSchemaError(error)) return [];
@@ -788,7 +798,7 @@ export async function createPasswordChangeRequestInDb(payload) {
   if (checkError) {
     if (isMissingPasswordSchemaError(checkError)) {
       throw new Error(
-        'Fitur izin ganti password belum diaktifkan di database. Jalankan SQL migrasi terbaru di Supabase SQL Editor.'
+        'Layanan izin ganti password belum siap. Hubungi Manajer/HR.'
       );
     }
     throw checkError;
@@ -816,7 +826,7 @@ export async function createPasswordChangeRequestInDb(payload) {
   if (error) {
     if (isMissingPasswordSchemaError(error)) {
       throw new Error(
-        'Fitur izin ganti password belum diaktifkan di database. Jalankan SQL migrasi terbaru di Supabase SQL Editor.'
+        'Layanan izin ganti password belum siap. Hubungi Manajer/HR.'
       );
     }
     throw error;
@@ -882,7 +892,7 @@ export async function changeOwnPasswordInDb({
 
     throw new Error(
       error.message?.includes('Failed to send a request to the Edge Function')
-        ? 'Edge Function change-own-password belum di-deploy di Supabase Dashboard.'
+        ? 'Layanan ganti password belum siap. Hubungi Manajer/HR.'
         : error.message || 'Gagal mengganti password.'
     );
   }

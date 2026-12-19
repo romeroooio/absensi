@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   formatFullDateId,
   formatIsoDate,
@@ -21,6 +21,7 @@ export default function DashboardPage({
   employees,
   attendanceRecords,
   requests,
+  hasDataError = false,
   onSaveAttendance,
   onEnsurePeriodLoaded,
 }) {
@@ -29,10 +30,21 @@ export default function DashboardPage({
     getRecapPeriodStartIso(todayIso)
   );
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
+  const [periodError, setPeriodError] = useState('');
+
+  const loadPeriod = useCallback(async () => {
+    if (!onEnsurePeriodLoaded) return;
+    try {
+      await onEnsurePeriodLoaded(periodStartDate);
+      setPeriodError('');
+    } catch {
+      setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+    }
+  }, [periodStartDate, onEnsurePeriodLoaded]);
 
   useEffect(() => {
-    onEnsurePeriodLoaded?.(periodStartDate)?.catch?.(() => {});
-  }, [periodStartDate, onEnsurePeriodLoaded]);
+    loadPeriod();
+  }, [loadPeriod]);
 
   const handleShiftPeriod = (deltaMonths) => {
     const current = parseIsoDate(periodStartDate);
@@ -126,7 +138,7 @@ export default function DashboardPage({
 
         <article className="kpi-card">
           <div>
-            <div className="kpi-label">Menunggu Persetujuan</div>
+            <div className="kpi-label">Menunggu Cuti/Izin</div>
             <div className="kpi-value">{pendingRequestsCount}</div>
             <div className="kpi-note">Perlu tinjauan HR</div>
           </div>
@@ -136,10 +148,20 @@ export default function DashboardPage({
         </article>
       </section>
 
+      {periodError && (
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
+          {periodError}{' '}
+          <button type="button" className="btn btn-sm" onClick={loadPeriod}>
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
       <AttendanceMatrix
         employees={employees}
         attendanceRecords={attendanceRecords}
         requests={requests}
+        hasDataError={hasDataError}
         todayIso={todayIso}
         periodStartDate={periodStartDate}
         onShiftPeriod={handleShiftPeriod}
@@ -151,6 +173,7 @@ export default function DashboardPage({
           isOpen={isAttendanceModalOpen}
           onClose={() => setIsAttendanceModalOpen(false)}
           employees={employees}
+          attendanceRecords={attendanceRecords}
           onSaveAttendance={async (record) => {
             await onSaveAttendance(record);
             setIsAttendanceModalOpen(false);

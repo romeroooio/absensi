@@ -20,6 +20,7 @@ export default function EmployeePage({
   onSubmitRequest,
   onEnsurePeriodLoaded,
   onOpenApprovals,
+  hasDataError = false,
 }) {
   const todayIso = getTodayIso();
   const [searchQuery, setSearchQuery] = useState('');
@@ -159,8 +160,14 @@ export default function EmployeePage({
                   {employees.length === 0 ? (
                     <tr>
                       <td colSpan={6} className="empty-state">
-                        Belum ada karyawan. Tambahkan karyawan melalui tombol{' '}
-                        <strong>Tambah Karyawan</strong> di menu Persetujuan HR.
+                        {hasDataError ? (
+                          'Data karyawan belum dapat dimuat. Periksa koneksi lalu gunakan tombol Coba Lagi di bagian atas.'
+                        ) : (
+                          <>
+                            Belum ada karyawan. Tambahkan karyawan melalui tombol{' '}
+                            <strong>Tambah Karyawan</strong> di menu Persetujuan HR.
+                          </>
+                        )}
                       </td>
                     </tr>
                   ) : filteredEmployees.length === 0 ? (
@@ -285,6 +292,7 @@ export default function EmployeePage({
           isOpen={isAttendanceModalOpen}
           onClose={() => setIsAttendanceModalOpen(false)}
           employees={employees}
+          attendanceRecords={attendanceRecords}
           defaultEmployeeId={attendanceEmployeeId}
           onSaveAttendance={async (record) => {
             await onSaveAttendance(record);

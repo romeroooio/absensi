@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { formatWorkTenure, getInitials, getTodayIso } from '../../services/attendanceService.js';
+import { mapUserError } from '../../utils/errorMessages.js';
 
 const WEEKDAY_OPTIONS = [
   { value: 1, label: 'Sen' },
@@ -143,16 +144,34 @@ export default function EmployeeFormModal({
     try {
       await onSaveEmployee(payload);
     } catch (err) {
-      setSubmitError(err?.message || 'Gagal menyimpan data karyawan.');
+      setSubmitError(mapUserError(err, 'Gagal menyimpan data karyawan. Coba lagi.'));
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const hasUnsavedChanges =
+    !isSubmitting &&
+    (createAccount ||
+      accountPassword !== '' ||
+      nip !== (employee?.nip || '') ||
+      name !== (employee?.name || '') ||
+      role !== (employee?.role || '') ||
+      division !== (employee?.division || '') ||
+      email !== (employee?.email || '') ||
+      phone !== (employee?.phone || '') ||
+      joinDate !== (employee?.joinDate || '') ||
+      workSchedule !== (employee?.workSchedule || 'Sen–Jum, 08:30–17:30') ||
+      offWeekdays.join(',') !== (Array.isArray(employee?.offWeekdays) ? employee.offWeekdays : []).join(',') ||
+      leaveQuota !== (employee ? String(employee.leaveQuota ?? 0) : '0') ||
+      usedLeave !== (employee ? String(employee.usedLeave ?? 0) : '0') ||
+      officeId !== (employee?.officeId || ''));
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
+      hasUnsavedChanges={hasUnsavedChanges}
       title={isEditing ? 'Ubah Profil Karyawan' : 'Tambah Karyawan'}
       subtitle={
         isEditing
@@ -235,6 +254,10 @@ export default function EmployeeFormModal({
             <input
               id="emp-email"
               type="email"
+              inputMode="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               placeholder="nama@perusahaan.id"
               value={email}
               onChange={(e) => {
@@ -249,7 +272,8 @@ export default function EmployeeFormModal({
             <label htmlFor="emp-phone">Telepon</label>
             <input
               id="emp-phone"
-              type="text"
+              type="tel"
+              inputMode="tel"
               placeholder="08xx-xxxx-xxxx"
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
@@ -263,6 +287,8 @@ export default function EmployeeFormModal({
             <input
               id="emp-nip"
               type="text"
+              autoCorrect="off"
+              spellCheck={false}
               maxLength={50}
               placeholder="Contoh: GSU-001"
               value={nip}

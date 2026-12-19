@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { ChevronLeftIcon, PlusIcon } from '../../components/common/Icons.jsx';
@@ -38,10 +38,21 @@ export default function EmployeeProfile({
   const [passwordModalMode, setPasswordModalMode] = useState(null);
   const periodCfg =
     periodOptions.find((p) => p.value === selectedPeriod) || periodOptions[0];
+  const [periodError, setPeriodError] = useState('');
+
+  const loadPeriod = useCallback(async () => {
+    if (!onEnsurePeriodLoaded) return;
+    try {
+      await onEnsurePeriodLoaded(periodCfg.startIso);
+      setPeriodError('');
+    } catch {
+      setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+    }
+  }, [periodCfg.startIso, onEnsurePeriodLoaded]);
 
   useEffect(() => {
-    onEnsurePeriodLoaded?.(periodCfg.startIso)?.catch?.(() => {});
-  }, [periodCfg.startIso, onEnsurePeriodLoaded]);
+    loadPeriod();
+  }, [loadPeriod]);
 
   const nowMs = Date.now();
   const activePasswordApproval =
@@ -55,6 +66,13 @@ export default function EmployeeProfile({
   const pendingPasswordRequest =
     passwordRequests.find((item) => item.status === 'Menunggu') || null;
   const latestPasswordRequest = passwordRequests[0] || null;
+  const isExpiredApprovedLatest = Boolean(
+    latestPasswordRequest &&
+      latestPasswordRequest.status === 'Disetujui' &&
+      !latestPasswordRequest.usedAt &&
+      latestPasswordRequest.expiresAt &&
+      Date.parse(latestPasswordRequest.expiresAt) <= nowMs
+  );
 
   const summary = getPeriodSummary(
     employee,
@@ -128,6 +146,15 @@ export default function EmployeeProfile({
           )}
         </div>
       </div>
+
+      {periodError && (
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
+          {periodError}{' '}
+          <button type="button" className="btn btn-sm" onClick={loadPeriod}>
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       <div className="profile-grid">
         <aside className="panel" aria-label="Informasi karyawan dan riwayat pengajuan">
@@ -218,6 +245,29 @@ export default function EmployeeProfile({
                     <div className="profile-request-reason" style={{ marginTop: '6px' }}>
                       {pendingPasswordRequest.reason}
                     </div>
+                  </>
+                ) : isExpiredApprovedLatest ? (
+                  <>
+                    <div className="profile-request-head">
+                      <strong>Izin Ganti Password Kedaluwarsa</strong>
+                    </div>
+                    <p className="modal-info-meta" style={{ marginTop: '6px' }}>
+                      Izin terakhir kedaluwarsa pada{' '}
+                      {new Date(latestPasswordRequest.expiresAt).toLocaleDateString('id-ID', {
+                        day: 'numeric',
+                        month: 'long',
+                        year: 'numeric',
+                      })}
+                      . Ajukan izin baru.
+                    </p>
+                    <button
+                      type="button"
+                      className="btn btn-sm"
+                      style={{ marginTop: '10px', width: '100%' }}
+                      onClick={() => setPasswordModalMode('request')}
+                    >
+                      Ajukan Izin Baru
+                    </button>
                   </>
                 ) : (
                   <>

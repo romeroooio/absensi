@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
+import { mapUserError } from '../../utils/errorMessages.js';
 
 export default function PasswordChangeModal({
   mode = 'request',
@@ -36,7 +37,7 @@ export default function PasswordChangeModal({
         await onSubmitRequest?.(trimmedReason);
         onClose();
       } catch (err) {
-        setError(err?.message || 'Gagal mengirim permintaan izin ganti password.');
+        setError(mapUserError(err, 'Gagal mengirim permintaan izin ganti password. Coba lagi.'));
       } finally {
         setSubmitting(false);
       }
@@ -74,7 +75,7 @@ export default function PasswordChangeModal({
       });
       onClose();
     } catch (err) {
-      setError(err?.message || 'Gagal memperbarui password akun.');
+      setError(mapUserError(err, 'Gagal memperbarui password akun. Coba lagi.'));
     } finally {
       setSubmitting(false);
     }
@@ -137,6 +138,9 @@ export default function PasswordChangeModal({
                   id="pwd-current"
                   type={showCurrent ? 'text' : 'password'}
                   autoComplete="current-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder="Masukkan password saat ini"
                   value={currentPassword}
                   onChange={(e) => {
@@ -149,6 +153,9 @@ export default function PasswordChangeModal({
                   className="btn btn-sm"
                   onClick={() => setShowCurrent((prev) => !prev)}
                   aria-pressed={showCurrent}
+                  aria-label={
+                    showCurrent ? 'Sembunyikan password saat ini' : 'Tampilkan password saat ini'
+                  }
                 >
                   {showCurrent ? 'Tutup' : 'Lihat'}
                 </button>
@@ -162,6 +169,9 @@ export default function PasswordChangeModal({
                   id="pwd-new"
                   type={showNew ? 'text' : 'password'}
                   autoComplete="new-password"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   placeholder="Minimal 8 karakter, kombinasi huruf & angka"
                   value={newPassword}
                   onChange={(e) => {
@@ -174,6 +184,9 @@ export default function PasswordChangeModal({
                   className="btn btn-sm"
                   onClick={() => setShowNew((prev) => !prev)}
                   aria-pressed={showNew}
+                  aria-label={
+                    showNew ? 'Sembunyikan password baru' : 'Tampilkan password baru'
+                  }
                 >
                   {showNew ? 'Tutup' : 'Lihat'}
                 </button>
@@ -186,6 +199,9 @@ export default function PasswordChangeModal({
                 id="pwd-confirm"
                 type={showNew ? 'text' : 'password'}
                 autoComplete="new-password"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
                 placeholder="Ulangi password baru"
                 value={confirmPassword}
                 onChange={(e) => {

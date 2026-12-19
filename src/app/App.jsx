@@ -30,7 +30,8 @@ import {
   verifyOrRegisterTrustedDeviceInDb,
 } from '../services/supabaseRepository.js';
 import { getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
-import { isSupabaseConfigured, supabaseConfigError } from '../utils/supabase.js';
+import { isSupabaseConfigured } from '../utils/supabase.js';
+import { mapUserError } from '../utils/errorMessages.js';
 import DashboardPage from '../features/dashboard/DashboardPage.jsx';
 import EmployeeDashboardPage from '../features/dashboard/EmployeeDashboardPage.jsx';
 import EmployeePage from '../features/employees/EmployeePage.jsx';
@@ -41,6 +42,24 @@ import AbsenPage from '../features/absen/AbsenPage.jsx';
 import { DEVICE_BINDING_ENABLED } from '../features/absen/deviceUtils.js';
 import { OFFICE_LIST } from '../features/absen/shiftConfig.js';
 import LoginPage from '../features/auth/LoginPage.jsx';
+
+function toMappedError(err, fallbackMessage) {
+  const mapped = new Error(mapUserError(err, fallbackMessage));
+  const code =
+    err?.code || String(err?.message || '').match(/^([A-Z][A-Z0-9_]+):/)?.[1] || '';
+  if (code) mapped.code = code;
+  return mapped;
+}
+
+function WarningIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.8" />
+      <path d="M12 7v6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+      <circle cx="12" cy="16.5" r="1.1" fill="currentColor" />
+    </svg>
+  );
+}
 
 function belongsToScopedEmployee(profile, row, field) {
   if (profile?.role !== 'employee') return true;
@@ -149,18 +168,35 @@ export default function App() {
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState('');
   const [profileRetryToken, setProfileRetryToken] = useState(0);
-  const [toastMessage, setToastMessage] = useState('');
+  const [toast, setToast] = useState(null);
   const [isMyLeaveModalOpen, setIsMyLeaveModalOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+  const lastResumeRefreshRef = useRef(0);
 
-  const showToast = useCallback((msg) => {
-    setToastMessage(msg);
+  const showToast = useCallback((msg, variant = 'success') => {
+    if (!msg) return;
+    setToast({ message: msg, variant: variant === 'error' ? 'error' : 'success' });
   }, []);
 
   useEffect(() => {
-    if (!toastMessage) return undefined;
-    const timer = setTimeout(() => setToastMessage(''), 3600);
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 3600);
     return () => clearTimeout(timer);
-  }, [toastMessage]);
+  }, [toast]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
 
   useEffect(() => {
     const handlePopState = () => {
@@ -191,7 +227,7 @@ export default function App() {
       })
       .catch((err) => {
         if (!active) return;
-        setAuthError(err?.message || 'Gagal memeriksa sesi login.');
+        setAuthError(mapUserError(err, 'Gagal memeriksa sesi masuk. Silakan coba lagi.'));
         setAuthLoading(false);
       });
 
@@ -254,7 +290,7 @@ export default function App() {
         officesLoadedAuthModeRef.current = dbCatalog.authMode;
       }
     } catch (err) {
-      setDataError(err?.message || 'Gagal memuat data absensi dari Supabase.');
+      setDataError(mapUserError(err, 'Gagal memuat data absensi. Periksa koneksi lalu coba lagi.'));
     } finally {
       setDataLoading(false);
       if (targetUserId) {
@@ -285,7 +321,7 @@ export default function App() {
           dbPasswordRequests,
           dbCatalog,
         ] = await Promise.all([
-          fetchEmployees(),
+          fetchEmployees({ employeeId: scopedEmployeeId }),
           canFetchAttendance
             ? fetchAttendanceRecords({
                 startDate: currentRange.startIso,
@@ -293,9 +329,9 @@ export default function App() {
                 employeeId: scopedEmployeeId,
               })
             : Promise.resolve([]),
-          fetchLeaveRequests(),
-          fetchDeviceChangeRequests(),
-          fetchPasswordChangeRequests(),
+          fetchLeaveRequests({ employeeId: scopedEmployeeId }),
+          fetchDeviceChangeRequests({ employeeId: scopedEmployeeId }),
+          fetchPasswordChangeRequests({ employeeId: scopedEmployeeId }),
           needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
         ]);
 
@@ -320,7 +356,7 @@ export default function App() {
           officesLoadedAuthModeRef.current = dbCatalog.authMode;
         }
       } catch (err) {
-        setDataError(err?.message || 'Gagal memuat data dari Supabase.');
+        setDataError(mapUserError(err, 'Gagal memuat data. Periksa koneksi lalu coba lagi.'));
       } finally {
         setDataLoading(false);
         if (targetUserId) {
@@ -330,6 +366,29 @@ export default function App() {
     },
     []
   );
+
+  useEffect(() => {
+    if (!session || standaloneRoute === 'absen') return undefined;
+    const sessionUserId = session.user?.id || null;
+    const refreshIfVisible = () => {
+      if (!userProfileRef.current) return;
+      const now = Date.now();
+      if (now - lastResumeRefreshRef.current < 30000) return;
+      lastResumeRefreshRef.current = now;
+      loadWorkspaceData(userProfileRef.current, sessionUserId);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') refreshIfVisible();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', refreshIfVisible);
+    window.addEventListener('online', refreshIfVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', refreshIfVisible);
+      window.removeEventListener('online', refreshIfVisible);
+    };
+  }, [session?.user?.id, standaloneRoute, loadWorkspaceData]);
 
   const ensureAttendancePeriodLoaded = useCallback(async (periodStartIso) => {
     if (!periodStartIso) return attendanceRecordsRef.current;
@@ -424,7 +483,7 @@ export default function App() {
         setProfileLoadedForUserId(userId);
         setWorkspaceLoadedKey(expectedKey);
         setProfileLoading(false);
-        setDataError(err?.message || 'Gagal memuat profil akun.');
+        setDataError(mapUserError(err, 'Gagal memuat profil akun. Periksa koneksi lalu coba lagi.'));
       });
 
     if (isAbsenRoute) {
@@ -477,9 +536,12 @@ export default function App() {
           return;
         }
         scheduleTableFallback('employees', () =>
-          fetchEmployees().then((rows) =>
-            setEmployees(scopeEmployeeRows(userProfileRef.current, rows, 'id'))
-          )
+          fetchEmployees({
+            employeeId:
+              userProfileRef.current?.role === 'employee'
+                ? userProfileRef.current.employeeId
+                : undefined,
+          }).then((rows) => setEmployees(scopeEmployeeRows(userProfileRef.current, rows, 'id')))
         );
       },
       onAttendanceChange: (event) => {
@@ -517,9 +579,12 @@ export default function App() {
           return;
         }
         scheduleTableFallback('leave_requests', () =>
-          fetchLeaveRequests().then((rows) =>
-            setRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
-          )
+          fetchLeaveRequests({
+            employeeId:
+              userProfileRef.current?.role === 'employee'
+                ? userProfileRef.current.employeeId
+                : undefined,
+          }).then((rows) => setRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId')))
         );
       },
       onDeviceRequestsChange: (event) => {
@@ -533,7 +598,12 @@ export default function App() {
           return;
         }
         scheduleTableFallback('device_change_requests', () =>
-          fetchDeviceChangeRequests().then((rows) =>
+          fetchDeviceChangeRequests({
+            employeeId:
+              userProfileRef.current?.role === 'employee'
+                ? userProfileRef.current.employeeId
+                : undefined,
+          }).then((rows) =>
             setDeviceRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
           )
         );
@@ -549,7 +619,12 @@ export default function App() {
           return;
         }
         scheduleTableFallback('password_change_requests', () =>
-          fetchPasswordChangeRequests().then((rows) =>
+          fetchPasswordChangeRequests({
+            employeeId:
+              userProfileRef.current?.role === 'employee'
+                ? userProfileRef.current.employeeId
+                : undefined,
+          }).then((rows) =>
             setPasswordRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
           )
         );
@@ -574,7 +649,7 @@ export default function App() {
       typeof window !== 'undefined' &&
       /^\/login\/?$/.test(window.location.pathname)
     ) {
-      window.history.replaceState({}, '', '/');
+      window.history.replaceState({}, '', '/' + window.location.search);
     }
   }, [session]);
 
@@ -585,7 +660,7 @@ export default function App() {
       await signInWithPassword(email, password);
       setActivePage('dashboard');
     } catch (err) {
-      setAuthError(err?.message || 'Email atau password tidak valid.');
+      setAuthError(mapUserError(err, 'Email atau password tidak cocok. Periksa kembali lalu coba lagi.'));
     } finally {
       setAuthSubmitting(false);
     }
@@ -601,7 +676,7 @@ export default function App() {
       setUserProfile(null);
       setActivePage('dashboard');
     } catch (err) {
-      showToast(err?.message || 'Gagal keluar dari sesi.');
+      showToast(mapUserError(err, 'Gagal keluar dari sesi. Silakan coba lagi.'), 'error');
     }
   };
 
@@ -638,8 +713,9 @@ export default function App() {
         );
       }
     } catch (err) {
-      showToast(err?.message || 'Gagal menyimpan data karyawan.');
-      throw err;
+      const mapped = toMappedError(err, 'Gagal menyimpan data karyawan. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -657,7 +733,9 @@ export default function App() {
       });
       showToast(`Absensi ${saved.employeeName} (${saved.status}) berhasil disimpan.`);
     } catch (err) {
-      showToast(err?.message || 'Gagal menyimpan catatan absensi.');
+      const mapped = toMappedError(err, 'Gagal menyimpan catatan absensi. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -682,7 +760,7 @@ export default function App() {
       } else {
         loadWorkspaceData(userProfileRef.current).catch(() => {});
       }
-      throw err;
+      throw toMappedError(err, 'Gagal mencatat absensi. Periksa koneksi lalu coba lagi.');
     }
   };
 
@@ -708,13 +786,18 @@ export default function App() {
       } else {
         loadWorkspaceData(userProfileRef.current).catch(() => {});
       }
-      throw err;
+      throw toMappedError(err, 'Gagal mencatat absensi. Periksa koneksi lalu coba lagi.');
     }
   };
 
   const handleVerifyOrRegisterDevice = useCallback(
     async ({ deviceId, deviceLabel }) => {
-      const result = await verifyOrRegisterTrustedDeviceInDb({ deviceId, deviceLabel });
+      let result;
+      try {
+        result = await verifyOrRegisterTrustedDeviceInDb({ deviceId, deviceLabel });
+      } catch (err) {
+        throw toMappedError(err, 'Gagal memverifikasi perangkat. Periksa koneksi lalu coba lagi.');
+      }
       if (result.status === 'registered' && userProfile?.employeeId) {
         setEmployees((prev) =>
           prev.map((emp) =>
@@ -743,8 +826,9 @@ export default function App() {
       showToast('Permintaan izin perangkat baru dikirim ke Manajer/HR.');
       return created;
     } catch (err) {
-      showToast(err?.message || 'Gagal mengirim izin perangkat baru.');
-      throw err;
+      const mapped = toMappedError(err, 'Gagal mengirim izin perangkat baru. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -780,7 +864,9 @@ export default function App() {
 
       showToast(`Izin perangkat diperbarui menjadi ${nextStatus}.`);
     } catch (err) {
-      showToast(err?.message || 'Gagal memperbarui izin perangkat.');
+      const mapped = toMappedError(err, 'Gagal memperbarui izin perangkat. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -794,8 +880,9 @@ export default function App() {
       showToast('Permintaan izin ganti password dikirim ke Manajer/HR.');
       return created;
     } catch (err) {
-      showToast(err?.message || 'Gagal mengirim izin ganti password.');
-      throw err;
+      const mapped = toMappedError(err, 'Gagal mengirim izin ganti password. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -809,24 +896,29 @@ export default function App() {
       setPasswordRequests((prev) => prev.map((req) => (req.id === requestId ? updatedReq : req)));
       showToast(`Izin ganti password diperbarui menjadi ${nextStatus}.`);
     } catch (err) {
-      showToast(err?.message || 'Gagal memperbarui izin ganti password.');
-      throw err;
+      const mapped = toMappedError(err, 'Gagal memperbarui izin ganti password. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
   const handleChangeOwnPassword = async ({ requestId, currentPassword, newPassword }) => {
     const email = session?.user?.email || currentEmployee?.email || '';
-    const updatedReq = await changeOwnPasswordInDb({
-      requestId,
-      email,
-      currentPassword,
-      newPassword,
-    });
-    setPasswordRequests((prev) =>
-      prev.map((req) => (req.id === requestId ? updatedReq : req))
-    );
-    showToast('Password akun Anda berhasil diperbarui.');
-    return updatedReq;
+    try {
+      const updatedReq = await changeOwnPasswordInDb({
+        requestId,
+        email,
+        currentPassword,
+        newPassword,
+      });
+      setPasswordRequests((prev) =>
+        prev.map((req) => (req.id === requestId ? updatedReq : req))
+      );
+      showToast('Password akun Anda berhasil diperbarui.');
+      return updatedReq;
+    } catch (err) {
+      throw toMappedError(err, 'Gagal memperbarui password akun. Coba lagi.');
+    }
   };
 
   const handleUpdateOfficeLocation = async (payload) => {
@@ -842,8 +934,9 @@ export default function App() {
       }
       return updated;
     } catch (err) {
-      showToast(err?.message || 'Gagal menyimpan lokasi kantor.');
-      throw err;
+      const mapped = toMappedError(err, 'Gagal menyimpan lokasi kantor. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -853,7 +946,9 @@ export default function App() {
       setRequests((prev) => [created, ...prev]);
       showToast(`Pengajuan ${created.type} untuk ${created.employeeName} dikirim (Menunggu).`);
     } catch (err) {
-      showToast(err?.message || 'Gagal mengirim pengajuan cuti.');
+      const mapped = toMappedError(err, 'Gagal mengirim pengajuan cuti. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
@@ -879,37 +974,31 @@ export default function App() {
 
       showToast(`Pengajuan diperbarui menjadi ${nextStatus}.`);
     } catch (err) {
-      showToast(err?.message || 'Gagal memperbarui status pengajuan.');
+      const mapped = toMappedError(err, 'Gagal memperbarui status pengajuan. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
     }
   };
 
   if (!isSupabaseConfigured) {
     return (
       <main className="absen-shell">
-        <section className="absen-card" aria-label="Konfigurasi Supabase belum lengkap">
+        <section className="absen-card" aria-label="Layanan absensi belum siap">
           <div className="absen-office-banner">
             <div className="absen-office-kicker">
               <span className="absen-office-dot" aria-hidden="true" />
-              <span>Setup Database Diperlukan</span>
+              <span>Layanan Belum Siap</span>
             </div>
             <h1>GSU Absensi</h1>
           </div>
 
           <div className="absen-summary-box">
             <p style={{ fontSize: '13.5px', color: 'var(--text-primary)', fontWeight: 600 }}>
-              Variabel lingkungan Supabase belum diisi atau tidak valid
+              Layanan absensi belum siap digunakan
             </p>
-            {supabaseConfigError && (
-              <p style={{ fontSize: '13px', color: 'var(--status-absent-text)', lineHeight: 1.5 }}>
-                {supabaseConfigError}
-              </p>
-            )}
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-              Buat file <code>.env.local</code> di root proyek (acuan: <code>.env.example</code>)
-              dengan <code>VITE_SUPABASE_URL</code> dan{' '}
-              <code>VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY</code>, lalu jalankan{' '}
-              <code>supabase/schema.sql</code> di Supabase SQL Editor. Lihat{' '}
-              <code>docs/SUPABASE_SETUP.md</code> untuk panduan lengkap.
+              Hubungi Manajer/HR/Admin untuk menyelesaikan pengaturan layanan absensi, lalu coba
+              lagi.
             </p>
           </div>
         </section>
@@ -1009,7 +1098,7 @@ export default function App() {
           <div className="absen-office-banner">
             <div className="absen-office-kicker">
               <span className="absen-office-dot" aria-hidden="true" />
-              <span>Akun Menunggu Aktivasi Peran</span>
+              <span>Akun Menunggu Aktivasi</span>
             </div>
             <h1>{session.user.email}</h1>
           </div>
@@ -1019,21 +1108,14 @@ export default function App() {
               <p style={{ fontSize: '13px', color: 'var(--status-absent-text)', lineHeight: 1.55 }}>
                 <strong>Gagal membaca profil akun:</strong> {dataError}
                 <br />
-                Pastikan skema SQL <code>supabase/schema.sql</code> sudah dijalankan dan key pada{' '}
-                <code>.env.local</code> benar.
+                Periksa koneksi lalu coba lagi. Bila berlanjut, hubungi Manajer/HR/Admin.
               </p>
             ) : (
               <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-                Akun ini sudah login, tetapi belum memiliki baris pada tabel{' '}
-                <code>public.user_profiles</code>. Tambahkan peran <code>manager</code> atau{' '}
-                <code>employee</code> di Supabase SQL Editor (lihat{' '}
-                <code>docs/SUPABASE_SETUP.md</code>).
+                Akun ini sudah masuk, tetapi aksesnya belum diaktifkan. Hubungi Manajer/HR/Admin
+                untuk mengaktifkan akun Anda.
               </p>
             )}
-            <div className="absen-summary-row">
-              <span>User UID</span>
-              <strong style={{ fontSize: '12px' }}>{session.user.id}</strong>
-            </div>
           </div>
 
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -1079,6 +1161,12 @@ export default function App() {
       userRoleLabel={userRoleLabel}
       onSignOut={handleSignOut}
     >
+      {!isOnline && (
+        <div className="offline-banner" role="status">
+          Koneksi terputus. Perubahan mungkin tidak tersimpan. Periksa koneksi internet Anda.
+        </div>
+      )}
+
       {dataError && (
         <div
           role="alert"
@@ -1088,9 +1176,21 @@ export default function App() {
             background: 'var(--status-absent-bg)',
             color: 'var(--status-absent-text)',
             fontSize: '13px',
+            display: 'flex',
+            gap: '12px',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
           }}
         >
-          {dataError}
+          <span>{dataError}</span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => setProfileRetryToken((n) => n + 1)}
+          >
+            Coba Lagi
+          </button>
         </div>
       )}
 
@@ -1140,6 +1240,7 @@ export default function App() {
                   employees={employees}
                   attendanceRecords={attendanceRecords}
                   requests={requests}
+                  hasDataError={Boolean(dataError)}
                   onSaveAttendance={handleSaveAttendance}
                   onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   onNavigate={setActivePage}
@@ -1157,6 +1258,7 @@ export default function App() {
                   onSubmitRequest={handleCreateLeaveRequest}
                   onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   onOpenApprovals={() => setActivePage('approvals')}
+                  hasDataError={Boolean(dataError)}
                 />
               )}
 
@@ -1185,6 +1287,7 @@ export default function App() {
                   employees={employees}
                   attendanceRecords={attendanceRecords}
                   requests={requests}
+                  hasDataError={Boolean(dataError)}
                   onSubmitRequest={handleCreateLeaveRequest}
                   onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                 />
@@ -1225,8 +1328,7 @@ export default function App() {
                 ) : (
                   <div className="panel">
                     <div className="empty-state">
-                      Akun karyawan ini belum dihubungkan ke profil di tabel{' '}
-                      <code>public.employees</code>. Hubungi Manajer/HR.
+                      Akun Anda belum terhubung ke data karyawan. Hubungi Manajer/HR.
                     </div>
                   </div>
                 ))}
@@ -1235,10 +1337,14 @@ export default function App() {
         </div>
       )}
 
-      {toastMessage && (
-        <div className="toast" role="status" aria-live="polite">
-          <CheckCircleIcon />
-          <span>{toastMessage}</span>
+      {toast && (
+        <div
+          className={toast.variant === 'error' ? 'toast toast--error' : 'toast'}
+          role={toast.variant === 'error' ? 'alert' : 'status'}
+          aria-live="polite"
+        >
+          {toast.variant === 'error' ? <WarningIcon /> : <CheckCircleIcon />}
+          <span>{toast.message}</span>
         </div>
       )}
     </AppShell>

@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { getTodayIso } from '../../services/attendanceService.js';
+import { mapUserError } from '../../utils/errorMessages.js';
 
 export default function LeaveRequestModal({
   isOpen,
@@ -21,7 +22,9 @@ export default function LeaveRequestModal({
   const [endDate, setEndDate] = useState(todayIso);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const handleEmployeeChange = (nextId) => {
     setEmployeeId(nextId);
@@ -52,9 +55,11 @@ export default function LeaveRequestModal({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (isSubmitting || !validate()) return;
+    if (submittingRef.current || isSubmitting || !validate()) return;
 
+    submittingRef.current = true;
     setIsSubmitting(true);
+    setSubmitError('');
     try {
       await onSubmitRequest({
         employeeId,
@@ -65,7 +70,10 @@ export default function LeaveRequestModal({
         endDate,
         reason: reason.trim(),
       });
+    } catch (err) {
+      setSubmitError(mapUserError(err, 'Gagal mengirim pengajuan. Coba lagi.'));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };
@@ -102,14 +110,14 @@ export default function LeaveRequestModal({
           <>
             {employees.length === 1 ? (
               <div className="modal-info-card modal-info-card--muted modal-info-card--spaced">
-                <span className="modal-info-label">Karyawan</span>
+                <span className="modal-info-label">Karyawan *</span>
                 <span className="modal-info-value">{employeeName}</span>
                 <span className="modal-info-meta">{division || 'Umum'}</span>
               </div>
             ) : (
               <>
                 <div className="form-field">
-                  <label htmlFor="req-employee-select">Karyawan</label>
+                  <label htmlFor="req-employee-select">Karyawan *</label>
                   <select
                     id="req-employee-select"
                     value={employeeId}
@@ -126,7 +134,7 @@ export default function LeaveRequestModal({
 
                 <div className="form-row-2">
                   <div className="form-field">
-                    <label htmlFor="req-employee-name">Nama Lengkap</label>
+                    <label htmlFor="req-employee-name">Nama Lengkap *</label>
                     <input
                       id="req-employee-name"
                       type="text"
@@ -155,7 +163,7 @@ export default function LeaveRequestModal({
             )}
 
             <div className="form-field">
-              <label htmlFor="req-type">Jenis Pengajuan</label>
+              <label htmlFor="req-type">Jenis Pengajuan *</label>
               <select
                 id="req-type"
                 value={type}
@@ -172,7 +180,7 @@ export default function LeaveRequestModal({
 
             <div className="form-row-2">
               <div className="form-field">
-                <label htmlFor="req-start-date">Tanggal Mulai</label>
+                <label htmlFor="req-start-date">Tanggal Mulai *</label>
                 <input
                   id="req-start-date"
                   type="date"
@@ -186,7 +194,7 @@ export default function LeaveRequestModal({
               </div>
 
               <div className="form-field">
-                <label htmlFor="req-end-date">Tanggal Selesai</label>
+                <label htmlFor="req-end-date">Tanggal Selesai *</label>
                 <input
                   id="req-end-date"
                   type="date"
@@ -201,7 +209,7 @@ export default function LeaveRequestModal({
             </div>
 
             <div className="form-field">
-              <label htmlFor="req-reason">Keterangan</label>
+              <label htmlFor="req-reason">Keterangan *</label>
               <textarea
                 id="req-reason"
                 placeholder="Tuliskan alasan atau catatan pengajuan..."
@@ -213,6 +221,12 @@ export default function LeaveRequestModal({
               />
               {errors.reason && <div className="field-error">{errors.reason}</div>}
             </div>
+
+            {submitError && (
+              <div role="alert" className="modal-alert-error modal-alert-error--spaced">
+                {submitError}
+              </div>
+            )}
           </>
         )}
       </form>
