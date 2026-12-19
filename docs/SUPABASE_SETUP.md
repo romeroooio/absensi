@@ -8,12 +8,13 @@ Ikuti langkah berikut untuk menjalankan sistem **GSU Absensi** secara nyata deng
 2. Masuk ke menu **SQL Editor** → **New query**.
 3. Salin seluruh isi file [`supabase/schema.sql`](../supabase/schema.sql) lalu klik **Run**.
 4. Pastikan eksekusi berhasil tanpa error. Skrip ini otomatis membuat:
-   - **7 tabel utama:** `offices`, `office_shifts`, `employees`, `user_profiles`, `attendance_records`, `leave_requests`, dan `device_change_requests`.
-   - **4 RPC `SECURITY DEFINER`:** `register_first_trusted_device`, `submit_qr_attendance` (validasi shift, geofence *fail-closed*, akurasi GPS, device binding, dan waktu WITA), `decide_leave_request`, dan `decide_device_change_request`.
+   - **8 tabel utama:** `offices`, `office_shifts`, `employees`, `user_profiles`, `attendance_records`, `leave_requests`, `device_change_requests`, dan `password_change_requests`.
+   - **5 RPC `SECURITY DEFINER`:** `register_first_trusted_device` & `submit_qr_attendance` (validasi shift, geofence bila kantor terkonfigurasi — fail-open sementara bila belum, akurasi GPS, dan waktu WITA; Device Binding saat ini nonaktif via migrasi `20261226`), `decide_leave_request`, `decide_device_change_request`, dan `decide_password_change_request`.
+   - **2 Edge Functions** (`verify_jwt: true`): `create-employee-account` (wajib peran manager) dan `change-own-password` (wajib izin ganti password yang sudah disetujui HR).
    - Seed 6 kantor resmi dan jadwal shift sesuai [`README.md`](../README.md) dan [`AGENTS.md`](../AGENTS.md).
    - Kebijakan keamanan **Row Level Security (RLS)** ketat dan publikasi **Realtime**.
 
-> **Catatan untuk database yang sudah berjalan:** Terapkan skrip inkremental di [`supabase/migrations/`](../supabase/migrations) sesuai urutan tanggal (`20261213_office_geofence.sql` → `20261214_device_binding.sql` → `20261216_tanahlot1_pagisore_shift.sql` → `20261216_cleanup_indexes.sql` → `20261217_security_hardening_p0.sql` → `20261218_transactions_p1.sql`).
+> **Catatan untuk database yang sudah berjalan:** Terapkan skrip inkremental di [`supabase/migrations/`](../supabase/migrations) sesuai urutan tanggal (`20261213_office_geofence.sql` → `20261214_device_binding.sql` → `20261216_tanahlot1_pagisore_shift.sql` → `20261216_cleanup_indexes.sql` → `20261217_security_hardening_p0.sql` → `20261218_transactions_p1.sql` → `20261219_employee_tenure_and_nip.sql` → `20261220_password_change_requests.sql` → `20261221_grant_service_role_requests.sql` → `20261222_allow_qr_without_geofence.sql` → `20261223_tanahlot2_sore_shift_11_19.sql` → `20261224_late_grace_30_minutes.sql` → `20261225_checkin_open_10_minutes_before.sql` → `20261226_temporarily_disable_device_binding.sql`).
 
 ## 2. Buat Akun Login Pertama (Manajer/HR & Karyawan)
 
@@ -27,7 +28,7 @@ Ikuti langkah berikut untuk menjalankan sistem **GSU Absensi** secara nyata deng
    set role = 'manager', display_name = excluded.display_name;
    ```
 4. Setelah login sebagai **Manajer/HR**:
-   - Atur **koordinat (`latitude`, `longitude`) dan `radius_meters` keenam kantor** melalui menu **Persetujuan HR → Lokasi Kantor** (wajib diisi karena geofence bersifat *fail-closed*).
+   - Atur **koordinat (`latitude`, `longitude`) dan `radius_meters` keenam kantor** melalui menu **Persetujuan HR → Lokasi Kantor** (geofence fail-open sementara: kantor yang sudah diatur menolak absensi di luar radius, kantor yang belum diatur masih menerima QR tanpa GPS sampai semua kantor terkonfigurasi).
    - Tambahkan data dan akun karyawan di menu **Karyawan** → **Tambah Karyawan** (atau **Persetujuan HR** → **+ Tambah Karyawan**).
 5. Jika ingin menghubungkan akun login **Karyawan** secara manual lewat SQL:
    - Buat user di **Authentication** → **Users** untuk karyawan tersebut dan salin **User UID**-nya.
