@@ -1,6 +1,25 @@
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import { formatShortDateId } from '../../services/attendanceService.js';
 
+const SHIFT_NAME_BY_CODE = {
+  pagi: 'Shift Pagi',
+  mid: 'Shift Mid',
+  sore: 'Shift Sore',
+  'pagi-sore': 'Shift Pagi dan Sore',
+};
+
+function formatActivityShift(item) {
+  const code = String(item?.shiftId || '').trim().toLowerCase();
+  if (code && SHIFT_NAME_BY_CODE[code]) {
+    return SHIFT_NAME_BY_CODE[code];
+  }
+  const rawLabel = String(item?.shiftLabel || '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim();
+  if (!rawLabel) return '';
+  return /^shift\b/i.test(rawLabel) ? rawLabel : `Shift ${rawLabel}`;
+}
+
 function formatDisplayTime(hhmm) {
   if (!hhmm) return '';
   return String(hhmm).replace(':', '.');
@@ -35,6 +54,7 @@ export default function EmployeeActivity({ attendanceRecords }) {
           {activities.map((item) => {
             const checkIn = formatDisplayTime(item.checkInTime);
             const checkOut = formatDisplayTime(item.checkOutTime);
+            const shiftText = formatActivityShift(item);
 
             return (
               <div key={item.id} className="activity-item">
@@ -46,7 +66,11 @@ export default function EmployeeActivity({ attendanceRecords }) {
                     <strong>{item.employeeName}</strong>
                     <span className="tabular-nums">
                       {item.date ? formatShortDateId(item.date) : 'Tanpa tanggal'}
-                      {item.office ? ` · ${item.office}` : ''}
+                      {item.office
+                        ? ` · ${item.office}${shiftText ? ` (${shiftText})` : ''}`
+                        : shiftText
+                          ? ` · ${shiftText}`
+                          : ''}
                     </span>
                   </div>
                 </div>
