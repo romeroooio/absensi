@@ -167,6 +167,60 @@ create trigger trg_leave_requests_updated_at
   before update on public.leave_requests
   for each row execute function public.set_updated_at();
 
+-- Anti-overlap cuti/izin: status aktif (Menunggu/Disetujui) tidak boleh tumpang tindih
+-- untuk karyawan yang sama agar kuota tidak terpotong dua kali.
+create or replace function public.prevent_overlapping_leave_request()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_statuses text[] := array['Menunggu', 'Disetujui'];
+begin
+  if new.status not in ('Menunggu', 'Disetujui') then
+    return new;
+  end if;
+
+  -- Pengecualian legacy: approve satu pengajuan Menunggu lama yang tumpang tindih
+  -- dengan Menunggu lain hanya dicek terhadap yang sudah Disetujui. Insert dan
+  -- perubahan karyawan/tanggal tetap dicek terhadap Menunggu + Disetujui.
+  if tg_op = 'UPDATE'
+     and old.status = 'Menunggu'
+     and new.status = 'Disetujui'
+     and old.employee_id = new.employee_id
+     and old.start_date = new.start_date
+     and old.end_date = new.end_date then
+    v_statuses := array['Disetujui'];
+  end if;
+
+  if exists (
+    select 1
+    from public.leave_requests as other
+    where other.employee_id = new.employee_id
+      and (new.id is null or other.id <> new.id)
+      and other.status = any (v_statuses)
+      and other.start_date <= new.end_date
+      and new.start_date <= other.end_date
+  ) then
+    raise exception 'LEAVE_OVERLAP: Tanggal pengajuan cuti/izin ini tumpang tindih dengan pengajuan lain yang masih aktif untuk karyawan yang sama.';
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.prevent_overlapping_leave_request() from public, anon;
+grant execute on function public.prevent_overlapping_leave_request() to authenticated;
+
+drop trigger if exists trg_leave_requests_no_overlap on public.leave_requests;
+create trigger trg_leave_requests_no_overlap
+  before insert or update of employee_id, start_date, end_date, status
+  on public.leave_requests
+  for each row
+  when (new.status in ('Menunggu', 'Disetujui'))
+  execute function public.prevent_overlapping_leave_request();
+
 -- Helper RLS pada schema private (non-exposed)
 create or replace function private.is_manager()
 returns boolean
@@ -413,6 +467,25 @@ create index if not exists idx_device_change_requests_conflict_employee_id
 create index if not exists idx_device_change_requests_decided_by
   on public.device_change_requests (decided_by);
 
+-- Satu pengajuan Menunggu per karyawan (duplikat lama ditutup, yang terbaru dipertahankan).
+update public.device_change_requests as r
+set
+  status = 'Ditolak',
+  decision_note = 'Ditutup otomatis (migrasi 20261227): ada pengajuan Menunggu yang lebih baru untuk karyawan ini.',
+  decided_at = now()
+where r.status = 'Menunggu'
+  and exists (
+    select 1
+    from public.device_change_requests as newer
+    where newer.employee_id = r.employee_id
+      and newer.status = 'Menunggu'
+      and (newer.created_at, newer.id) > (r.created_at, r.id)
+  );
+
+create unique index if not exists idx_device_requests_one_pending_per_employee
+  on public.device_change_requests (employee_id)
+  where (status = 'Menunggu');
+
 grant select, insert, update, delete on public.device_change_requests to authenticated, service_role;
 
 drop policy if exists "device_requests_select_own_or_manager" on public.device_change_requests;
@@ -628,9 +701,24 @@ begin
       and attendance_date = v_today
     for update;
 
+    -- F10: jangan timpa record manual HR. Status non-kehadiran ditolak lebih dulu agar
+    -- record Izin/Sakit/Cuti/Tidak Hadir (termasuk data lama yang terlanjur punya
+    -- check_in_time) tidak tertimpa INSERT ... ON CONFLICT di bawah.
+    if found
+       and v_existing.source = 'manual'
+       and v_existing.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir') then
+      raise exception 'NON_ATTENDANCE_RECORD_EXISTS: Absensi hari ini sudah dicatat HR sebagai %. Check-in QR tidak dapat dilakukan; hubungi Manajer/HR bila perlu perubahan.',
+        v_existing.status;
+    end if;
+
     if found and v_existing.check_in_time is not null then
       raise exception 'ALREADY_CHECKED_IN: Anda sudah melakukan check-in hari ini di %.',
         coalesce(nullif(v_existing.office_name, ''), nullif(v_existing.office_id, ''), 'kantor');
+    end if;
+
+    if found and v_existing.source = 'manual' then
+      raise exception 'MANUAL_RECORD_EXISTS: Absensi hari ini sudah dicatat manual oleh HR (%). Check-in QR tidak dapat menimpanya; hubungi Manajer/HR bila perlu perubahan.',
+        v_existing.status;
     end if;
 
     v_status := case when v_minutes > (v_start_min + 30) then 'Terlambat' else 'Hadir' end;
@@ -683,6 +771,15 @@ begin
     where employee_id = v_emp_id
       and attendance_date = v_today
     for update;
+
+    -- F10: record manual non-kehadiran (termasuk data lama yang terlanjur punya
+    -- check_in_time fiktif) tidak boleh di-check-out lewat QR.
+    if found
+       and v_existing.source = 'manual'
+       and v_existing.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir') then
+      raise exception 'NON_ATTENDANCE_RECORD_EXISTS: Absensi hari ini sudah dicatat HR sebagai %. Check-out QR tidak dapat dilakukan; hubungi Manajer/HR bila perlu perubahan.',
+        v_existing.status;
+    end if;
 
     if not found or v_existing.check_in_time is null then
       raise exception 'CHECKIN_NOT_FOUND: Data check-in hari ini tidak ditemukan.';
@@ -784,6 +881,20 @@ begin
 
   if not found then
     raise exception 'EMPLOYEE_NOT_FOUND: Data karyawan pengaju tidak ditemukan.';
+  end if;
+
+  if v_decision = 'Disetujui' then
+    if exists (
+      select 1
+      from public.leave_requests as other
+      where other.employee_id = v_request.employee_id
+        and other.id <> v_request.id
+        and other.status = 'Disetujui'
+        and other.start_date <= v_request.end_date
+        and v_request.start_date <= other.end_date
+    ) then
+      raise exception 'LEAVE_OVERLAP: Tanggal pengajuan ini tumpang tindih dengan cuti/izin lain yang sudah disetujui untuk karyawan yang sama.';
+    end if;
   end if;
 
   if v_decision = 'Disetujui' and v_request.type = 'Cuti' then
@@ -961,6 +1072,25 @@ create index if not exists idx_password_requests_user_id
 
 create index if not exists idx_password_requests_decided_by
   on public.password_change_requests (decided_by);
+
+-- Satu pengajuan Menunggu per karyawan (duplikat lama ditutup, yang terbaru dipertahankan).
+update public.password_change_requests as r
+set
+  status = 'Ditolak',
+  decision_note = 'Ditutup otomatis (migrasi 20261227): ada pengajuan Menunggu yang lebih baru untuk karyawan ini.',
+  decided_at = now()
+where r.status = 'Menunggu'
+  and exists (
+    select 1
+    from public.password_change_requests as newer
+    where newer.employee_id = r.employee_id
+      and newer.status = 'Menunggu'
+      and (newer.created_at, newer.id) > (r.created_at, r.id)
+  );
+
+create unique index if not exists idx_password_requests_one_pending_per_employee
+  on public.password_change_requests (employee_id)
+  where (status = 'Menunggu');
 
 grant select, insert, update, delete on public.password_change_requests to authenticated, service_role;
 alter table public.password_change_requests enable row level security;

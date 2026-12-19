@@ -173,6 +173,7 @@ export default function App() {
   const [passwordRequests, setPasswordRequests] = useState([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState('');
+  const [attendanceTruncated, setAttendanceTruncated] = useState(false);
   const [profileRetryToken, setProfileRetryToken] = useState(0);
   const [toast, setToast] = useState(null);
   const [isMyLeaveModalOpen, setIsMyLeaveModalOpen] = useState(false);
@@ -267,6 +268,7 @@ export default function App() {
   const loadAbsenData = useCallback(async (profile, targetUserId = null) => {
     setDataLoading(true);
     setDataError('');
+    setAttendanceTruncated(false);
     try {
       const todayIso = getTodayIso();
       const empId = profile?.employeeId || null;
@@ -278,7 +280,12 @@ export default function App() {
       const [dbEmployees, dbAttendance, dbDeviceRequests, dbCatalog] = await Promise.all([
         empId ? fetchEmployees({ employeeId: empId }) : Promise.resolve([]),
         empId
-          ? fetchAttendanceRecords({ startDate: todayIso, endDate: todayIso, employeeId: empId })
+          ? fetchAttendanceRecords({
+              startDate: todayIso,
+              endDate: todayIso,
+              employeeId: empId,
+              onTruncated: () => setAttendanceTruncated(true),
+            })
           : Promise.resolve([]),
         empId ? fetchDeviceChangeRequests({ employeeId: empId }) : Promise.resolve([]),
         needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
@@ -309,6 +316,7 @@ export default function App() {
     async (profile = userProfileRef.current, targetUserId = null) => {
       setDataLoading(true);
       setDataError('');
+      setAttendanceTruncated(false);
       try {
         const currentRange = getRecapPeriodRange(getTodayIso());
         const isEmployee = profile?.role === 'employee';
@@ -333,6 +341,7 @@ export default function App() {
                 startDate: currentRange.startIso,
                 endDate: currentRange.endIso,
                 employeeId: scopedEmployeeId,
+                onTruncated: () => setAttendanceTruncated(true),
               })
             : Promise.resolve([]),
           fetchLeaveRequests({ employeeId: scopedEmployeeId }),
@@ -414,10 +423,12 @@ export default function App() {
     }
 
     const scopedEmployeeId = profile.role === 'employee' ? profile.employeeId : undefined;
+    setAttendanceTruncated(false);
     const promise = fetchAttendanceRecords({
       startDate: startIso,
       endDate: endIso,
       employeeId: scopedEmployeeId,
+      onTruncated: () => setAttendanceTruncated(true),
     })
       .then((rows) => {
         const scopedRows = scopeEmployeeRows(profile, rows, 'employeeId');
@@ -568,6 +579,7 @@ export default function App() {
             startDate: currentRange.startIso,
             endDate: currentRange.endIso,
             employeeId: profile?.role === 'employee' ? profile.employeeId : undefined,
+            onTruncated: () => setAttendanceTruncated(true),
           }).then((rows) => {
             const scopedRows = scopeEmployeeRows(profile, rows, 'employeeId');
             setAttendanceRecords((prev) => mergeAttendanceRows(prev, scopedRows));
@@ -1170,6 +1182,24 @@ export default function App() {
       {!isOnline && (
         <div className="offline-banner" role="status">
           Koneksi terputus. Perubahan mungkin tidak tersimpan. Periksa koneksi internet Anda.
+        </div>
+      )}
+
+      {attendanceTruncated && (
+        <div
+          role="status"
+          className="panel"
+          style={{
+            borderColor: 'var(--status-pending-border)',
+            background: 'var(--status-pending-bg)',
+            color: 'var(--status-pending-text)',
+            fontSize: '13px',
+            marginBottom: '12px',
+          }}
+        >
+          <strong>Peringatan:</strong> data absensi untuk periode yang dimuat melebihi batas
+          10.000 baris dan mungkin terpotong, sehingga rekap bisa kurang dari seharusnya.
+          Persempit periode bila angka terlihat tidak lengkap.
         </div>
       )}
 

@@ -414,9 +414,11 @@ export async function fetchAttendanceRecords({
   startDate,
   endDate,
   employeeId,
+  onTruncated,
 } = {}) {
   const client = assertClient();
   const rows = [];
+  let lastBatchLength = 0;
 
   for (let page = 0; page < ATTENDANCE_MAX_PAGES; page += 1) {
     const from = page * ATTENDANCE_PAGE_SIZE;
@@ -437,7 +439,13 @@ export async function fetchAttendanceRecords({
 
     const batch = data || [];
     rows.push(...batch);
+    lastBatchLength = batch.length;
     if (batch.length < ATTENDANCE_PAGE_SIZE) break;
+  }
+
+  // Batas muat tercapai dengan batch terakhir penuh: data bisa terpotong, beri tahu pemanggil.
+  if (lastBatchLength === ATTENDANCE_PAGE_SIZE) {
+    onTruncated?.();
   }
 
   return rows.map(mapAttendanceFromDb);
@@ -445,12 +453,14 @@ export async function fetchAttendanceRecords({
 
 export async function upsertAttendanceRecordToDb(record) {
   const client = assertClient();
+  const isAttendanceStatus = record.status === 'Hadir' || record.status === 'Terlambat';
   const row = {
     employee_id: record.employeeId,
     employee_name: record.employeeName,
     attendance_date: record.date,
     status: record.status,
-    check_in_time: record.checkInTime ?? (record.time || null),
+    // Status non-kehadiran (Izin/Sakit/Cuti/Tidak Hadir) tidak punya jam masuk.
+    check_in_time: isAttendanceStatus ? (record.checkInTime ?? (record.time || null)) : null,
     check_out_time: record.checkOutTime ?? null,
     office_id: record.officeId || null,
     office_name: record.office || '',
@@ -487,6 +497,11 @@ function createMappedRpcError(parsed) {
   const mapped = new Error(parsed.message);
   mapped.code = parsed.code;
   return mapped;
+}
+
+function mapDuplicatePendingError(err, message) {
+  if (err?.code === '23505') return new Error(message);
+  return err;
 }
 
 function mapAttendanceRpcError(err) {
@@ -604,7 +619,16 @@ export async function createLeaveRequestInDb(payload) {
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    const parsed = parseRpcAppError(error);
+    if (parsed) throw createMappedRpcError(parsed);
+    if (String(error?.message || '').includes('LEAVE_OVERLAP')) {
+      throw new Error(
+        'Tanggal cuti/izin ini tumpang tindih dengan pengajuan lain yang masih aktif untuk karyawan yang sama.'
+      );
+    }
+    throw error;
+  }
   return mapLeaveRequestFromDb(data);
 }
 
@@ -726,7 +750,10 @@ export async function createDeviceChangeRequestInDb(payload) {
         'Layanan izin perangkat belum siap. Hubungi Manajer/HR.'
       );
     }
-    throw error;
+    throw mapDuplicatePendingError(
+      error,
+      'Sudah ada pengajuan izin perangkat yang masih Menunggu untuk karyawan ini. Tunggu keputusan Manajer/HR terlebih dahulu.'
+    );
   }
 
   return mapDeviceChangeRequestFromDb(data);
@@ -829,7 +856,10 @@ export async function createPasswordChangeRequestInDb(payload) {
         'Layanan izin ganti password belum siap. Hubungi Manajer/HR.'
       );
     }
-    throw error;
+    throw mapDuplicatePendingError(
+      error,
+      'Sudah ada pengajuan ganti password yang masih Menunggu untuk karyawan ini. Tunggu keputusan Manajer/HR terlebih dahulu.'
+    );
   }
 
   return mapPasswordChangeRequestFromDb(data);

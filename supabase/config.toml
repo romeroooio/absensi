@@ -1,0 +1,12 @@
+# Konfigurasi Supabase CLI — GSU Absensi
+# Hanya deklarasi yang berbeda dari default; secret dibaca dari environment Edge Runtime.
+project_id = "gsu-absensi"
+
+# Kedua function wajib JWT valid (dan memvalidasi peran/izin di dalam kode).
+# SUPABASE_URL, SUPABASE_ANON_KEY, dan SUPABASE_SERVICE_ROLE_KEY disediakan
+# otomatis oleh Supabase sebagai secret function; ALLOWED_ORIGINS bersifat opsional.
+[functions.create-employee-account]
+verify_jwt = true
+
+[functions.change-own-password]
+verify_jwt = true
