@@ -23,6 +23,10 @@ import {
   resolveOfficeFromLocation,
 } from './shiftConfig.js';
 
+// Keamanan Lapis 2 (Device Binding) dinonaktifkan sementara untuk kelancaran operasional
+// sambil menunggu keputusan diskusi dengan Manajer/HR.
+const DEVICE_BINDING_ENABLED = false;
+
 function formatDisplayTime(hhmm) {
   if (!hhmm) return '-';
   return String(hhmm).replace(':', '.');
@@ -224,6 +228,17 @@ export default function AbsenPage({
       return undefined;
     }
 
+    if (!DEVICE_BINDING_ENABLED) {
+      setDeviceState({
+        status: 'trusted',
+        trustedDeviceLabel: '',
+        conflictEmployeeId: null,
+        conflictEmployeeName: '',
+        errorMessage: '',
+      });
+      return undefined;
+    }
+
     let active = true;
     setDeviceState((prev) => ({
       ...prev,
@@ -267,6 +282,7 @@ export default function AbsenPage({
   ]);
 
   const refreshDeviceStateAfterServerError = async (err) => {
+    if (!DEVICE_BINDING_ENABLED) return;
     const code = err?.code;
     if (code !== 'DEVICE_MISMATCH' && code !== 'DEVICE_CONFLICT') return;
     try {
@@ -315,7 +331,8 @@ export default function AbsenPage({
   };
 
   const isDeviceBlocked =
-    deviceState.status === 'mismatch' || deviceState.status === 'device_conflict';
+    DEVICE_BINDING_ENABLED &&
+    (deviceState.status === 'mismatch' || deviceState.status === 'device_conflict');
 
   useEffect(() => {
     if (

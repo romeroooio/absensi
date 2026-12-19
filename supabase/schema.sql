@@ -454,73 +454,18 @@ set search_path = ''
 as $$
 declare
   v_emp_id uuid;
-  v_device_id text;
   v_device_label text;
-  v_current_device_id text;
-  v_current_device_label text;
-  v_conflict_id uuid;
-  v_conflict_name text;
 begin
   v_emp_id := private.current_employee_id();
   if v_emp_id is null then
     return jsonb_build_object('status', 'no_employee');
   end if;
 
-  v_device_id := nullif(btrim(coalesce(p_device_id, '')), '');
   v_device_label := coalesce(nullif(btrim(coalesce(p_device_label, '')), ''), 'Browser');
-  if v_device_id is null then
-    raise exception 'Device ID tidak valid.';
-  end if;
-
-  select trusted_device_id, trusted_device_label
-    into v_current_device_id, v_current_device_label
-  from public.employees
-  where id = v_emp_id
-  for update;
-
-  select id, name
-    into v_conflict_id, v_conflict_name
-  from public.employees
-  where trusted_device_id = v_device_id
-    and id <> v_emp_id
-  limit 1;
-
-  if v_current_device_id = v_device_id then
-    return jsonb_build_object(
-      'status', 'trusted',
-      'trusted_device_id', v_current_device_id,
-      'trusted_device_label', coalesce(v_current_device_label, '')
-    );
-  end if;
-
-  if v_current_device_id is not null then
-    return jsonb_build_object(
-      'status', 'mismatch',
-      'trusted_device_id', v_current_device_id,
-      'trusted_device_label', coalesce(v_current_device_label, ''),
-      'conflict_employee_id', v_conflict_id,
-      'conflict_employee_name', coalesce(v_conflict_name, '')
-    );
-  end if;
-
-  if v_conflict_id is not null then
-    return jsonb_build_object(
-      'status', 'device_conflict',
-      'conflict_employee_id', v_conflict_id,
-      'conflict_employee_name', coalesce(v_conflict_name, '')
-    );
-  end if;
-
-  update public.employees
-  set
-    trusted_device_id = v_device_id,
-    trusted_device_label = v_device_label,
-    trusted_device_bound_at = now()
-  where id = v_emp_id;
 
   return jsonb_build_object(
-    'status', 'registered',
-    'trusted_device_id', v_device_id,
+    'status', 'trusted',
+    'trusted_device_id', null,
     'trusted_device_label', v_device_label
   );
 end;
@@ -554,8 +499,6 @@ declare
   v_action text;
   v_office_id text;
   v_shift_code text;
-  v_device_id text;
-  v_conflict_name text;
   v_now timestamp;
   v_today date;
   v_hhmm text;
@@ -589,12 +532,8 @@ begin
   end if;
 
   v_shift_code := nullif(btrim(coalesce(p_shift_code, '')), '');
-  v_device_id := nullif(btrim(coalesce(p_device_id, '')), '');
-  if v_device_id is null then
-    raise exception 'DEVICE_REQUIRED: Perangkat tidak dikenali. Buka ulang halaman absensi.';
-  end if;
 
-  -- Kunci baris karyawan agar check-in/check-out dan binding device berurutan atomik.
+  -- Kunci baris karyawan agar check-in/check-out berurutan atomik.
   select * into v_employee
   from public.employees
   where id = v_emp_id
@@ -604,24 +543,7 @@ begin
     raise exception 'NO_EMPLOYEE: Profil karyawan tidak ditemukan.';
   end if;
 
-  -- Serialisasi binding device lintas karyawan (satu device hanya untuk satu akun).
-  perform pg_advisory_xact_lock(hashtext(v_device_id)::bigint);
-
-  if v_employee.trusted_device_id is not null
-     and v_employee.trusted_device_id <> v_device_id then
-    raise exception 'DEVICE_MISMATCH: Perangkat ini belum disetujui untuk akun Anda. Ajukan izin ganti perangkat ke Manajer/HR.';
-  end if;
-
-  if v_employee.trusted_device_id is null then
-    select name into v_conflict_name
-    from public.employees
-    where trusted_device_id = v_device_id
-      and id <> v_emp_id
-    limit 1;
-    if v_conflict_name is not null then
-      raise exception 'DEVICE_CONFLICT: Perangkat ini sudah terdaftar untuk akun %.', v_conflict_name;
-    end if;
-  end if;
+  -- Keamanan Lapis 2 (Device Binding) dinonaktifkan sementara untuk operasional.
 
   select * into v_office
   from public.offices
@@ -711,13 +633,6 @@ begin
         coalesce(nullif(v_existing.office_name, ''), nullif(v_existing.office_id, ''), 'kantor');
     end if;
 
-    if v_employee.trusted_device_id is null then
-      update public.employees
-      set trusted_device_id = v_device_id,
-          trusted_device_bound_at = now()
-      where id = v_emp_id;
-    end if;
-
     v_status := case when v_minutes > (v_start_min + 30) then 'Terlambat' else 'Hadir' end;
 
     insert into public.attendance_records (
@@ -803,13 +718,6 @@ begin
     if v_minutes < v_unlock_min then
       raise exception 'CHECKOUT_LOCKED: Check-out baru tersedia pukul %.',
         to_char(make_time(v_unlock_min / 60, v_unlock_min % 60, 0), 'HH24:MI');
-    end if;
-
-    if v_employee.trusted_device_id is null then
-      update public.employees
-      set trusted_device_id = v_device_id,
-          trusted_device_bound_at = now()
-      where id = v_emp_id;
     end if;
 
     update public.attendance_records

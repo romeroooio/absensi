@@ -134,6 +134,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 - Geofence bersifat **opsional sementara** di server: bila kantor sudah memiliki `latitude`, `longitude`, dan `radius_meters` > 0, validasi jarak & akurasi GPS wajib lulus di RPC `public.submit_qr_attendance` (client hanya pre-check UX via `evaluateOfficeGeofence`). Bila lokasi kantor belum dikonfigurasi HR, check-in/check-out QR tetap diperbolehkan.
 
 ### D. Keamanan Lapis 2 — Device Binding & Izin Perangkat (`deviceUtils.js`)
+> **Status sementara (2026-12-19):** Keamanan Lapis 2 (Device Binding) **dinonaktifkan sementara** (`DEVICE_BINDING_ENABLED = false` di `src/features/absen/AbsenPage.jsx` serta di-bypass pada RPC `public.register_first_trusted_device` dan `public.submit_qr_attendance`) untuk kelancaran operasional check-in/check-out sambil menunggu diskusi dengan Manajer/HR. Tabel, kolom `trusted_device_*`, riwayat `device_change_requests`, dan UI persetujuan tetap dipertahankan agar mudah diaktifkan kembali atau diganti.
+
 - HP/browser pertama karyawan saat membuka `/absen` otomatis didaftarkan ke `employees.trusted_device_id` via RPC `public.register_first_trusted_device` (indeks unik per `trusted_device_id`).
 - Jika akun dibuka di perangkat lain, atau perangkat tersebut sudah terdaftar ke akun karyawan lain (`mismatch` / `device_conflict`), akses absen diblokir (`renderDeviceBlockedStage`) dan karyawan hanya bisa mengajukan izin ganti perangkat ke `public.device_change_requests`.
 - Manajer/HR meninjau, menyetujui, atau menolak permintaan izin perangkat di halaman **Persetujuan** (`ApprovalsPage.jsx` & `ApprovalDetailModal.jsx`), tergabung bersama persetujuan cuti/izin.
@@ -164,6 +166,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 8. Migrasi `20261223_tanahlot2_sore_shift_11_19.sql` memperbarui jam selesai shift `sore` kantor `tanah-lot-2` menjadi `11:00–19:00` WITA.
 9. Migrasi `20261224_late_grace_30_minutes.sql` menambahkan toleransi keterlambatan check-in QR selama 30 menit (`<= 30` menit = `Hadir`, `> 30–60` menit = `Terlambat`, `> 60` menit = terkunci/tutup).
 10. Migrasi `20261225_checkin_open_10_minutes_before.sql` mengubah waktu buka jendela check-in QR menjadi 10 menit sebelum jam mulai shift (`CHECKIN_OPEN_BEFORE_MINUTES = 10`).
+11. Migrasi `20261226_temporarily_disable_device_binding.sql` menonaktifkan sementara validasi & penguncian Device Binding (Keamanan Lapis 2) pada RPC `public.register_first_trusted_device` dan `public.submit_qr_attendance` tanpa menghapus tabel/kolom/riwayat, sembari menjaga seluruh validasi geofence GPS (bila dikonfigurasi), akurasi GPS, jendela shift, toleransi terlambat, batas check-out, `OFFICE_MISMATCH`, dan waktu server WITA.
 
 ---
 
