@@ -110,7 +110,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 
 ### A. Daftar Kantor & Jadwal Shift Resmi
 1. `tanah-lot-1` (**Tanah Lot 1**): `pagi` (`08:00–16:00`), `sore` (`11:00–19:00`), `pagi-sore` (`08:00–19:00`).
-2. `tanah-lot-2` (**Tanah Lot 2**): `sore` (`11:00–16:00`).
+2. `tanah-lot-2` (**Tanah Lot 2**): `sore` (`11:00–19:00`).
 3. `sanur` (**Sanur**): `pagi` (`07:00–15:00`).
 4. `tanjung-benoa` (**Tanjung Benoa**): `pagi` (`08:00–16:00`), `sore` (`15:00–23:00`), `pagi-sore` (`08:00–23:00`).
 5. `ks-square` (**KS Square**): `pagi` (`08:00–16:00`), `sore` (`15:00–22:00`), `pagi-sore` (`08:00–22:00`).

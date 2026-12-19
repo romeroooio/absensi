@@ -24,7 +24,7 @@ export const OFFICE_SHIFTS_BY_OFFICE = {
     },
   ],
   'tanah-lot-2': [
-    { id: 'sore', code: 'sore', label: 'Sore (11.00–16.00)', startTime: '11:00', checkoutTime: '16:00' },
+    { id: 'sore', code: 'sore', label: 'Sore (11.00–19.00)', startTime: '11:00', checkoutTime: '19:00' },
   ],
   sanur: [
     { id: 'pagi', code: 'pagi', label: 'Pagi (07.00–15.00)', startTime: '07:00', checkoutTime: '15:00' },
