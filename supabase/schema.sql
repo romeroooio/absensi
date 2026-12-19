@@ -104,9 +104,46 @@ create table if not exists public.attendance_records (
   shift_label text not null default '',
   source text not null default 'manual' check (source in ('manual', 'qr-absen')),
   note text not null default '',
+  check_in_device_id text,
+  check_in_lat double precision,
+  check_in_lng double precision,
+  check_in_accuracy double precision,
+  check_in_distance_meters integer,
+  check_out_lat double precision,
+  check_out_lng double precision,
+  check_out_accuracy double precision,
+  check_out_distance_meters integer,
+  fraud_flags text[] not null default '{}',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (employee_id, attendance_date)
+);
+
+-- Kolom telemetri Anti-Fraud Fase 1 untuk DB lama yang menjalankan schema.sql ulang.
+alter table public.attendance_records
+  add column if not exists check_in_device_id text,
+  add column if not exists check_in_lat double precision,
+  add column if not exists check_in_lng double precision,
+  add column if not exists check_in_accuracy double precision,
+  add column if not exists check_in_distance_meters integer,
+  add column if not exists check_out_lat double precision,
+  add column if not exists check_out_lng double precision,
+  add column if not exists check_out_accuracy double precision,
+  add column if not exists check_out_distance_meters integer,
+  add column if not exists fraud_flags text[] not null default '{}';
+
+-- 5b. Tabel audit append-only edit manual HR atas attendance_records (Fase 1).
+-- Sengaja tanpa FK: jejak audit tetap utuh meski record/karyawan terhapus.
+create table if not exists public.attendance_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  attendance_record_id uuid,
+  employee_id uuid,
+  attendance_date date,
+  action text not null check (action in ('INSERT', 'UPDATE', 'DELETE')),
+  actor_user_id uuid,
+  old_data jsonb,
+  new_data jsonb,
+  created_at timestamptz not null default now()
 );
 
 -- 6. Tabel Pengajuan Cuti / Izin Sakit
@@ -134,6 +171,13 @@ create index if not exists idx_employees_office_id on public.employees (office_i
 create index if not exists idx_employees_name_lower on public.employees (lower(name));
 create index if not exists idx_attendance_date on public.attendance_records (attendance_date desc);
 create index if not exists idx_attendance_records_office_id on public.attendance_records (office_id);
+create index if not exists idx_attendance_records_same_day_device
+  on public.attendance_records (attendance_date, check_in_device_id)
+  where check_in_device_id is not null;
+create index if not exists idx_attendance_audit_logs_created_at
+  on public.attendance_audit_logs (created_at desc);
+create index if not exists idx_attendance_audit_logs_employee_date
+  on public.attendance_audit_logs (employee_id, attendance_date);
 create index if not exists idx_leave_requests_employee_id on public.leave_requests (employee_id);
 create index if not exists idx_leave_requests_status on public.leave_requests (status);
 create index if not exists idx_leave_requests_dates on public.leave_requests (start_date, end_date);
@@ -161,6 +205,65 @@ drop trigger if exists trg_attendance_updated_at on public.attendance_records;
 create trigger trg_attendance_updated_at
   before update on public.attendance_records
   for each row execute function public.set_updated_at();
+
+-- Audit append-only Fase 1: catat setiap mutasi langsung attendance_records di luar RPC QR.
+-- Mutasi QR di dalam submit_qr_attendance membawa penanda transaksi
+-- (app.attendance_mutation_source = 'qr-absen') dan dilewati di sini.
+create or replace function public.log_attendance_audit()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_actor uuid;
+begin
+  -- Mutasi QR di dalam submit_qr_attendance membawa penanda transaksi ini dan
+  -- dilewati; setiap INSERT/UPDATE/DELETE langsung di luar RPC itu (termasuk
+  -- edit manual HR atas baris qr-absen) selalu dicatat di tabel audit.
+  if coalesce(current_setting('app.attendance_mutation_source', true), '') = 'qr-absen' then
+    if tg_op = 'DELETE' then
+      return old;
+    end if;
+    return new;
+  end if;
+
+  v_actor := auth.uid();
+
+  if tg_op = 'DELETE' then
+    insert into public.attendance_audit_logs (
+      attendance_record_id, employee_id, attendance_date, action, actor_user_id, old_data, new_data
+    ) values (
+      old.id, old.employee_id, old.attendance_date, 'DELETE', v_actor, to_jsonb(old), null
+    );
+    return old;
+  end if;
+
+  if tg_op = 'INSERT' then
+    insert into public.attendance_audit_logs (
+      attendance_record_id, employee_id, attendance_date, action, actor_user_id, old_data, new_data
+    ) values (
+      new.id, new.employee_id, new.attendance_date, 'INSERT', v_actor, null, to_jsonb(new)
+    );
+  elsif tg_op = 'UPDATE' then
+    insert into public.attendance_audit_logs (
+      attendance_record_id, employee_id, attendance_date, action, actor_user_id, old_data, new_data
+    ) values (
+      new.id, new.employee_id, new.attendance_date, 'UPDATE', v_actor, to_jsonb(old), to_jsonb(new)
+    );
+  end if;
+
+  return new;
+end;
+$$;
+
+revoke all on function public.log_attendance_audit() from public, anon, authenticated;
+
+drop trigger if exists trg_attendance_records_audit_log on public.attendance_records;
+create trigger trg_attendance_records_audit_log
+  after insert or update or delete on public.attendance_records
+  for each row
+  execute function public.log_attendance_audit();
 
 drop trigger if exists trg_leave_requests_updated_at on public.leave_requests;
 create trigger trg_leave_requests_updated_at
@@ -262,6 +365,9 @@ grant select (id, name) on public.offices to anon;
 grant select (id, office_id, shift_code, label, start_time, end_time, sort_order) on public.office_shifts to anon;
 grant insert, update, delete on public.offices, public.office_shifts to authenticated;
 grant select, insert, update, delete on public.employees, public.user_profiles, public.attendance_records, public.leave_requests, public.device_change_requests to authenticated;
+revoke all on public.attendance_audit_logs from anon;
+revoke insert, update, delete on public.attendance_audit_logs from authenticated;
+grant select on public.attendance_audit_logs to authenticated;
 grant usage on schema public to service_role;
 grant all privileges on all tables in schema public to service_role;
 grant all privileges on all sequences in schema public to service_role;
@@ -271,6 +377,7 @@ alter table public.office_shifts enable row level security;
 alter table public.employees enable row level security;
 alter table public.user_profiles enable row level security;
 alter table public.attendance_records enable row level security;
+alter table public.attendance_audit_logs enable row level security;
 alter table public.leave_requests enable row level security;
 alter table public.device_change_requests enable row level security;
 
@@ -404,6 +511,14 @@ create policy "attendance_update_manager"
 drop policy if exists "attendance_delete_manager" on public.attendance_records;
 create policy "attendance_delete_manager"
   on public.attendance_records for delete
+  to authenticated
+  using (private.is_manager());
+
+-- Policies: attendance_audit_logs (Fase 1). SELECT khusus Manajer/HR; tidak ada
+-- policy INSERT/UPDATE/DELETE — hanya ditulis trigger SECURITY DEFINER.
+drop policy if exists "attendance_audit_logs_manager_select" on public.attendance_audit_logs;
+create policy "attendance_audit_logs_manager_select"
+  on public.attendance_audit_logs for select
   to authenticated
   using (private.is_manager());
 
@@ -547,7 +662,8 @@ $$;
 revoke all on function public.register_first_trusted_device(text, text) from public, anon;
 grant execute on function public.register_first_trusted_device(text, text) to authenticated;
 
--- RPC absensi QR: validasi geofence, akurasi GPS, device binding, shift, dan waktu WITA di server.
+-- RPC absensi QR: validasi geofence, akurasi GPS, device binding, shift, waktu WITA,
+-- telemetri silent + fraud_flags Anti-Fraud Fase 1 (20261228; flag-only, tidak memblokir).
 create or replace function public.submit_qr_attendance(
   p_office_id text,
   p_shift_code text,
@@ -588,6 +704,10 @@ declare
   v_dlon double precision;
   v_a double precision;
   v_distance double precision;
+  v_device_id text;
+  v_flags text[];
+  v_gps_configured boolean := false;
+  v_distance_m integer;
 begin
   v_emp_id := private.current_employee_id();
   if v_emp_id is null then
@@ -599,12 +719,21 @@ begin
     raise exception 'ACTION_INVALID: Aksi absensi tidak valid.';
   end if;
 
+  -- Tandai transaksi ini sebagai mutasi QR agar trigger audit Fase 1 melewatkannya
+  -- (hanya mutasi manual HR yang dicatat). Transaction-local: hilang di akhir transaksi.
+  perform set_config('app.attendance_mutation_source', 'qr-absen', true);
+
   v_office_id := nullif(btrim(coalesce(p_office_id, '')), '');
   if v_office_id is null then
     raise exception 'OFFICE_INVALID: Kantor tidak valid.';
   end if;
 
   v_shift_code := nullif(btrim(coalesce(p_shift_code, '')), '');
+
+  -- Telemetri silent (Fase 1): device_id dicatat apa adanya (trim), tidak dipakai
+  -- untuk memblokir — Device Binding tetap nonaktif seperti 20261226/20261227.
+  v_device_id := nullif(btrim(coalesce(p_device_id, '')), '');
+  v_flags := '{}'::text[];
 
   -- Kunci baris karyawan agar check-in/check-out berurutan atomik.
   select * into v_employee
@@ -631,6 +760,8 @@ begin
      and v_office.longitude is not null
      and v_office.radius_meters is not null
      and v_office.radius_meters > 0 then
+    v_gps_configured := true;
+
     if p_accuracy_meters is null
        or p_accuracy_meters <= 0
        or p_accuracy_meters > 150 then
@@ -653,6 +784,7 @@ begin
       * power(sin(v_dlon / 2), 2);
     v_a := greatest(0, least(1, v_a));
     v_distance := 6371000 * 2 * atan2(sqrt(v_a), sqrt(1 - v_a));
+    v_distance_m := round(v_distance::numeric)::integer;
 
     if v_distance > v_office.radius_meters then
       raise exception 'OUTSIDE_GEOFENCE: Lokasi Anda berada di luar radius % (jarak terdeteksi % m, batas maksimal % m).',
@@ -723,6 +855,23 @@ begin
 
     v_status := case when v_minutes > (v_start_min + 30) then 'Terlambat' else 'Hadir' end;
 
+    -- Flag Fase 1 (flag-only, tidak pernah memblokir check-in):
+    -- kantor tanpa GPS terkonfigurasi, atau perangkat yang sama sudah dipakai
+    -- karyawan lain untuk check-in hari yang sama.
+    if not v_gps_configured then
+      v_flags := array_append(v_flags, 'NO_GPS_VERIFICATION');
+    end if;
+
+    if v_device_id is not null and exists (
+      select 1
+      from public.attendance_records as other
+      where other.check_in_device_id = v_device_id
+        and other.attendance_date = v_today
+        and other.employee_id <> v_emp_id
+    ) then
+      v_flags := array_append(v_flags, 'SHARED_DEVICE_SAME_DAY');
+    end if;
+
     insert into public.attendance_records (
       employee_id,
       employee_name,
@@ -735,7 +884,13 @@ begin
       shift_code,
       shift_label,
       source,
-      note
+      note,
+      check_in_device_id,
+      check_in_lat,
+      check_in_lng,
+      check_in_accuracy,
+      check_in_distance_meters,
+      fraud_flags
     ) values (
       v_emp_id,
       v_employee.name,
@@ -748,7 +903,13 @@ begin
       v_shift.shift_code,
       v_shift.label,
       'qr-absen',
-      ''
+      '',
+      v_device_id,
+      p_latitude,
+      p_longitude,
+      p_accuracy_meters,
+      v_distance_m,
+      v_flags
     )
     on conflict (employee_id, attendance_date) do update
     set
@@ -762,8 +923,30 @@ begin
       shift_label = excluded.shift_label,
       source = 'qr-absen',
       note = '',
+      check_in_device_id = excluded.check_in_device_id,
+      check_in_lat = excluded.check_in_lat,
+      check_in_lng = excluded.check_in_lng,
+      check_in_accuracy = excluded.check_in_accuracy,
+      check_in_distance_meters = excluded.check_in_distance_meters,
+      check_out_lat = null,
+      check_out_lng = null,
+      check_out_accuracy = null,
+      check_out_distance_meters = null,
+      fraud_flags = excluded.fraud_flags,
       updated_at = now()
     returning * into v_record;
+
+    -- Retroaktif: tandai juga akun pertama yang memakai perangkat yang sama
+    -- hari ini (tanpa duplikat) agar HR melihat kedua akun yang terlibat.
+    if 'SHARED_DEVICE_SAME_DAY' = any (v_flags) then
+      update public.attendance_records as other
+      set fraud_flags = array_append(other.fraud_flags, 'SHARED_DEVICE_SAME_DAY'),
+          updated_at = now()
+      where other.attendance_date = v_today
+        and other.check_in_device_id = v_device_id
+        and other.employee_id <> v_emp_id
+        and not ('SHARED_DEVICE_SAME_DAY' = any (other.fraud_flags));
+    end if;
 
   else
     select * into v_existing
@@ -817,8 +1000,26 @@ begin
         to_char(make_time(v_unlock_min / 60, v_unlock_min % 60, 0), 'HH24:MI');
     end if;
 
+    -- Flag Fase 1 (flag-only): koordinat check-out persis sama dengan check-in
+    -- adalah signature klasik Fake GPS statis.
+    v_flags := coalesce(v_existing.fraud_flags, '{}');
+    if v_existing.check_in_lat is not null
+       and v_existing.check_in_lng is not null
+       and p_latitude is not null
+       and p_longitude is not null
+       and v_existing.check_in_lat = p_latitude
+       and v_existing.check_in_lng = p_longitude
+       and not ('IDENTICAL_COORDS' = any (v_flags)) then
+      v_flags := array_append(v_flags, 'IDENTICAL_COORDS');
+    end if;
+
     update public.attendance_records
     set check_out_time = v_hhmm,
+        check_out_lat = p_latitude,
+        check_out_lng = p_longitude,
+        check_out_accuracy = p_accuracy_meters,
+        check_out_distance_meters = v_distance_m,
+        fraud_flags = v_flags,
         updated_at = now()
     where id = v_existing.id
     returning * into v_record;

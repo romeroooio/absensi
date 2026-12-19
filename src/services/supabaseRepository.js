@@ -3,7 +3,11 @@ import { supabase } from '../utils/supabase.js';
 const EMPLOYEE_COLUMNS =
   'id, nip, name, initials, role, division, email, phone, join_date, work_schedule, off_weekdays, leave_quota, used_leave, office_id, trusted_device_id, trusted_device_label, trusted_device_bound_at';
 const ATTENDANCE_COLUMNS =
+  'id, employee_id, employee_name, attendance_date, status, check_in_time, check_out_time, office_id, office_name, shift_code, shift_label, source, note, check_in_accuracy, check_in_distance_meters, check_out_accuracy, check_out_distance_meters, fraud_flags';
+const LEGACY_ATTENDANCE_COLUMNS =
   'id, employee_id, employee_name, attendance_date, status, check_in_time, check_out_time, office_id, office_name, shift_code, shift_label, source, note';
+const AUDIT_LOG_COLUMNS =
+  'id, attendance_record_id, employee_id, attendance_date, action, actor_user_id, old_data, new_data, created_at';
 const LEAVE_REQUEST_COLUMNS =
   'id, employee_id, employee_name, division, type, start_date, end_date, reason, status, submitted_at, decision_note, decided_by, decided_at, created_at';
 const DEVICE_REQUEST_COLUMNS =
@@ -144,6 +148,12 @@ function mapUserProfileFromDb(row) {
   };
 }
 
+function mapTelemetryNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
 function mapAttendanceFromDb(row) {
   return {
     id: row.id,
@@ -160,7 +170,41 @@ function mapAttendanceFromDb(row) {
     status: row.status,
     source: row.source || 'manual',
     note: row.note || '',
+    // Telemetri Anti-Fraud Fase 1: aman untuk record historis/pre-migrasi (default []/null).
+    fraudFlags: Array.isArray(row.fraud_flags)
+      ? row.fraud_flags.filter((flag) => typeof flag === 'string')
+      : [],
+    checkInDistanceMeters: mapTelemetryNumber(row.check_in_distance_meters),
+    checkOutDistanceMeters: mapTelemetryNumber(row.check_out_distance_meters),
+    checkInAccuracy: mapTelemetryNumber(row.check_in_accuracy),
+    checkOutAccuracy: mapTelemetryNumber(row.check_out_accuracy),
   };
+}
+
+function mapAttendanceAuditLogFromDb(row) {
+  return {
+    id: row.id,
+    attendanceRecordId: row.attendance_record_id || null,
+    employeeId: row.employee_id || null,
+    attendanceDate: row.attendance_date || null,
+    action: row.action || '',
+    actorUserId: row.actor_user_id || null,
+    oldData: row.old_data || null,
+    newData: row.new_data || null,
+    createdAt: row.created_at || '',
+  };
+}
+
+function isMissingTelemetryColumnsError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.code === '42703' ||
+    msg.includes('fraud_flags') ||
+    msg.includes('check_in_distance_meters') ||
+    msg.includes('check_out_distance_meters') ||
+    msg.includes('check_in_accuracy') ||
+    msg.includes('check_out_accuracy')
+  );
 }
 
 function mapLeaveRequestFromDb(row) {
@@ -419,13 +463,14 @@ export async function fetchAttendanceRecords({
   const client = assertClient();
   const rows = [];
   let lastBatchLength = 0;
+  // Degradasi graceful pra-migrasi 20261228: bila kolom telemetri belum ada,
+  // ulangi query dengan kolom lama (record lama tetap tampil, flag default []).
+  let useLegacyColumns = false;
 
-  for (let page = 0; page < ATTENDANCE_MAX_PAGES; page += 1) {
-    const from = page * ATTENDANCE_PAGE_SIZE;
-    const to = from + ATTENDANCE_PAGE_SIZE - 1;
+  const buildPageQuery = (from, to) => {
     let query = client
       .from('attendance_records')
-      .select(ATTENDANCE_COLUMNS)
+      .select(useLegacyColumns ? LEGACY_ATTENDANCE_COLUMNS : ATTENDANCE_COLUMNS)
       .order('attendance_date', { ascending: false })
       .order('created_at', { ascending: false })
       .range(from, to);
@@ -433,8 +478,18 @@ export async function fetchAttendanceRecords({
     if (startDate) query = query.gte('attendance_date', startDate);
     if (endDate) query = query.lte('attendance_date', endDate);
     if (employeeId) query = query.eq('employee_id', employeeId);
+    return query;
+  };
 
-    const { data, error } = await query;
+  for (let page = 0; page < ATTENDANCE_MAX_PAGES; page += 1) {
+    const from = page * ATTENDANCE_PAGE_SIZE;
+    const to = from + ATTENDANCE_PAGE_SIZE - 1;
+
+    let { data, error } = await buildPageQuery(from, to);
+    if (error && !useLegacyColumns && isMissingTelemetryColumnsError(error)) {
+      useLegacyColumns = true;
+      ({ data, error } = await buildPageQuery(from, to));
+    }
     if (error) throw error;
 
     const batch = data || [];
@@ -449,6 +504,25 @@ export async function fetchAttendanceRecords({
   }
 
   return rows.map(mapAttendanceFromDb);
+}
+
+// Riwayat edit manual HR (Anti-Fraud Fase 1). Gagal-lembut ke [] bila tabel
+// audit belum ada (pra-migrasi 20261228) atau pemanggil bukan Manajer/HR.
+export async function fetchAttendanceAuditLogs({ limit = 50 } = {}) {
+  try {
+    const client = assertClient();
+    const safeLimit = Math.max(1, Math.min(200, Number(limit) || 50));
+    const { data, error } = await client
+      .from('attendance_audit_logs')
+      .select(AUDIT_LOG_COLUMNS)
+      .order('created_at', { ascending: false })
+      .limit(safeLimit);
+
+    if (error) return [];
+    return (data || []).map(mapAttendanceAuditLogFromDb);
+  } catch {
+    return [];
+  }
 }
 
 export async function upsertAttendanceRecordToDb(record) {

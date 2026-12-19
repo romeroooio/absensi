@@ -16,6 +16,7 @@ import {
 } from '../../components/common/Icons.jsx';
 import AttendanceMatrix from './AttendanceMatrix.jsx';
 import AttendanceRecordModal from './AttendanceRecordModal.jsx';
+import AnomalyPanel from './AnomalyPanel.jsx';
 
 export default function DashboardPage({
   employees,
@@ -152,6 +153,8 @@ export default function DashboardPage({
         </article>
       </section>
 
+      <AnomalyPanel records={attendanceRecords} employees={employees} todayIso={todayIso} />
+
       {isPeriodLoading && (
         <p className="absen-skeleton-caption" role="status" aria-live="polite">
           Memuat periode absensi...
@@ -176,6 +179,7 @@ export default function DashboardPage({
         periodStartDate={periodStartDate}
         onShiftPeriod={handleShiftPeriod}
         onResetPeriod={handleResetPeriod}
+        showAnomalyIndicators
       />
 
       {isAttendanceModalOpen && (
