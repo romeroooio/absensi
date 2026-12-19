@@ -3299,6 +3299,23 @@ html:has(.absen-shell) {
   color: var(--status-present-text);
 }
 
+.office-geo-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--status-absent-border);
+  background: var(--status-absent-bg);
+}
+
+.office-geo-confirm p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--status-absent-text);
+}
+
 .office-geo-actions {
   display: flex;
   align-items: center;

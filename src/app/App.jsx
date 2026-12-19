@@ -38,6 +38,7 @@ import EmployeeProfile from '../features/employees/EmployeeProfile.jsx';
 import LeaveRequestModal from '../features/employees/LeaveRequestModal.jsx';
 import ApprovalsPage from '../features/approvals/ApprovalsPage.jsx';
 import AbsenPage from '../features/absen/AbsenPage.jsx';
+import { DEVICE_BINDING_ENABLED } from '../features/absen/deviceUtils.js';
 import { OFFICE_LIST } from '../features/absen/shiftConfig.js';
 import LoginPage from '../features/auth/LoginPage.jsx';
 
@@ -590,6 +591,10 @@ export default function App() {
     }
   };
 
+  const handleRetryAbsenLoad = useCallback(() => {
+    setProfileRetryToken((n) => n + 1);
+  }, []);
+
   const handleSignOut = async () => {
     try {
       await signOut();
@@ -744,6 +749,8 @@ export default function App() {
   };
 
   const handleDeviceRequestDecision = async (requestId, nextStatus, decisionNote) => {
+    // Jangan mutasi trusted_device_* selagi Device Binding nonaktif.
+    if (!DEVICE_BINDING_ENABLED) return;
     try {
       const { request: updatedReq, updatedEmployee, clearedEmployeeId } =
         await decideDeviceChangeRequestInDb({
@@ -949,6 +956,8 @@ export default function App() {
           setActivePage('dashboard');
         }}
         onSignOut={handleSignOut}
+        dataError={dataError}
+        onRetryLoad={handleRetryAbsenLoad}
       />
     );
   }
@@ -1051,7 +1060,9 @@ export default function App() {
   const userRoleLabel = isManager ? 'Manajer / HR' : currentEmployee?.division || 'Karyawan';
   const pendingCount =
     requests.filter((r) => r.status === 'Menunggu').length +
-    deviceRequests.filter((r) => r.status === 'Menunggu').length +
+    (DEVICE_BINDING_ENABLED
+      ? deviceRequests.filter((r) => r.status === 'Menunggu').length
+      : 0) +
     passwordRequests.filter((r) => r.status === 'Menunggu').length;
   const effectiveActivePage =
     !isManager && activePage !== 'dashboard' && activePage !== 'my-profile'

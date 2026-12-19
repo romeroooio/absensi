@@ -1,3 +1,8 @@
+// Satu-satunya flag frontend Device Binding. Harus dipasangkan dengan RPC server:
+// validasi server dimatikan lewat migrasi 20261226, jadi membalik flag ini saja
+// TIDAK mengaktifkan binding di server (dan sebaliknya).
+export const DEVICE_BINDING_ENABLED = false;
+
 const DEVICE_STORAGE_KEY = 'gsu_absensi_device_id_v1';
 
 function generateFallbackUuid() {

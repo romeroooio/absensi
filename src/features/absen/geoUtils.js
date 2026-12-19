@@ -1,4 +1,6 @@
 export const DEFAULT_OFFICE_RADIUS_METERS = 75;
+// Samakan dengan batas akurasi GPS di RPC server (GPS_ACCURACY_TOO_LOW).
+export const MAX_GPS_ACCURACY_METERS = 150;
 
 function toRadians(deg) {
   return (deg * Math.PI) / 180;
@@ -134,14 +136,31 @@ export function evaluateOfficeGeofence(office, coords) {
     Number(office.latitude),
     Number(office.longitude)
   );
+  const rawAccuracy = Number(coords.accuracy);
+  const accuracyMeters = Number.isFinite(rawAccuracy) ? Math.round(rawAccuracy) : null;
+  const accuracyTooLow =
+    !Number.isFinite(rawAccuracy) || rawAccuracy <= 0 || rawAccuracy > MAX_GPS_ACCURACY_METERS;
+
+  if (accuracyTooLow) {
+    return {
+      required: true,
+      allowed: false,
+      reason: 'accuracy_too_low',
+      distanceMeters,
+      radiusMeters,
+      accuracyMeters,
+      message:
+        `Akurasi GPS terlalu rendah${accuracyMeters !== null ? ` (±${accuracyMeters} m, batas maksimal ${MAX_GPS_ACCURACY_METERS} m)` : ''}. ` +
+        'Berpindah ke area yang lebih terbuka atau dekat jendela, lalu tekan "Perbarui Lokasi".',
+    };
+  }
+
   const allowed = distanceMeters <= radiusMeters;
-  const accuracyMeters = Number.isFinite(Number(coords.accuracy))
-    ? Math.round(Number(coords.accuracy))
-    : null;
 
   return {
     required: true,
     allowed,
+    reason: allowed ? 'inside' : 'outside_radius',
     distanceMeters,
     radiusMeters,
     accuracyMeters,

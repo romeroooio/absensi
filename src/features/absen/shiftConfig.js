@@ -1,3 +1,5 @@
+import { getWitaParts } from '../../services/attendanceService.js';
+
 export const CHECKIN_OPEN_BEFORE_MINUTES = 10;
 export const CHECKIN_CLOSE_AFTER_MINUTES = 60;
 export const LATE_GRACE_MINUTES = 30;
@@ -122,8 +124,9 @@ export function getShiftByCode(officeId, shiftCode, dbShifts = []) {
 }
 
 export function formatTimeHHMM(dateObj = new Date()) {
-  const h = String(dateObj.getHours()).padStart(2, '0');
-  const m = String(dateObj.getMinutes()).padStart(2, '0');
+  const { hour, minute } = getWitaParts(dateObj);
+  const h = String(hour).padStart(2, '0');
+  const m = String(minute).padStart(2, '0');
   return `${h}:${m}`;
 }
 
@@ -163,7 +166,8 @@ export function getCheckInAvailability(
   const startMinutes = startH * 60 + startM;
   const openMinutes = Math.max(0, startMinutes - CHECKIN_OPEN_BEFORE_MINUTES);
   const closeMinutes = Math.min(23 * 60 + 59, startMinutes + CHECKIN_CLOSE_AFTER_MINUTES);
-  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const { hour: nowHour, minute: nowMinute } = getWitaParts(nowDate);
+  const nowMinutes = nowHour * 60 + nowMinute;
 
   const openTime = formatMinutesHHMM(openMinutes);
   const closeTime = formatMinutesHHMM(closeMinutes);
@@ -216,7 +220,8 @@ export function getCheckoutAvailability(shiftOrCode, nowDate = new Date(), offic
   }
 
   const [targetH, targetM] = String(shift.checkoutTime).split(':').map(Number);
-  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const { hour: nowHour, minute: nowMinute } = getWitaParts(nowDate);
+  const nowMinutes = nowHour * 60 + nowMinute;
   const targetMinutes = targetH * 60 + targetM;
   const unlockMinutes = Math.max(0, targetMinutes - CHECKOUT_EARLY_TOLERANCE_MINUTES);
   const unlockTime = formatMinutesHHMM(unlockMinutes);
