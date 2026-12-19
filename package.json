@@ -2,7 +2,7 @@
   "name": "gsu-absensi-dashboard",
   "private": true,
   "version": "0.1.0",
-  "description": "Aplikasi manajemen absensi karyawan (React 19 + Vite + Supabase) dengan scan QR kantor, GPS Geofencing fail-closed, Device Binding, dan persetujuan HR.",
+  "description": "Aplikasi manajemen absensi karyawan (React 19 + Vite + Supabase) dengan scan QR kantor, GPS Geofencing per kantor, Device Binding (sementara nonaktif), dan persetujuan HR.",
   "homepage": "https://absensi-psi-nine.vercel.app",
   "type": "module",
   "scripts": {

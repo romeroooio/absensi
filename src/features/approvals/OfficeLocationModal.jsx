@@ -23,6 +23,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
   const [accuracyText, setAccuracyText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
+  const [confirmingClear, setConfirmingClear] = useState(false);
 
   useEffect(() => {
     setLatitude(
@@ -34,6 +35,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
     setRadiusMeters(
       office.radiusMeters ? String(office.radiusMeters) : String(DEFAULT_OFFICE_RADIUS_METERS)
     );
+    setConfirmingClear(false);
   }, [office.latitude, office.longitude, office.radiusMeters]);
 
   const handleCaptureGps = async () => {
@@ -122,7 +124,8 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
       setLongitude('');
       setRadiusMeters(String(DEFAULT_OFFICE_RADIUS_METERS));
       setAccuracyText('');
-      setSavedMsg('Radius GPS dinonaktifkan.');
+      setConfirmingClear(false);
+      setSavedMsg('Radius GPS dinonaktifkan. Absensi QR kini tanpa pengecekan jarak GPS.');
     } catch (err) {
       setErrorMsg(err?.message || 'Gagal mereset lokasi kantor.');
     } finally {
@@ -141,7 +144,9 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
                 isConfigured ? 'office-geo-pill--active' : 'office-geo-pill--idle'
               }`}
             >
-              {isConfigured ? `Radius Aktif · ${office.radiusMeters} m` : 'Belum Diset'}
+              {isConfigured
+                ? `Radius Aktif · ${office.radiusMeters} m`
+                : 'Belum Diset · Tanpa GPS'}
             </span>
             {accuracyText && <span className="office-geo-accuracy">{accuracyText}</span>}
           </div>
@@ -216,26 +221,57 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
         </div>
       )}
 
-      <div className="office-geo-actions">
-        {isConfigured && (
+      {confirmingClear ? (
+        <div className="office-geo-confirm">
+          <p role="alert">
+            Menonaktifkan GPS untuk <strong>{office.name}</strong> berarti check-in/check-out QR
+            kantor ini dapat dilakukan dari lokasi mana pun tanpa pengecekan jarak GPS. Yakin?
+          </p>
+          <div className="office-geo-actions">
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => setConfirmingClear(false)}
+              disabled={saving}
+            >
+              Batal
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm btn-danger${saving ? ' btn--loading' : ''}`}
+              onClick={handleClear}
+              disabled={saving}
+            >
+              {saving ? 'Menonaktifkan...' : 'Ya, Nonaktifkan GPS'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="office-geo-actions">
+          {isConfigured && (
+            <button
+              type="button"
+              className="btn btn-sm"
+              onClick={() => {
+                setErrorMsg('');
+                setSavedMsg('');
+                setConfirmingClear(true);
+              }}
+              disabled={saving || locating}
+            >
+              Nonaktifkan
+            </button>
+          )}
           <button
             type="button"
-            className="btn btn-sm"
-            onClick={handleClear}
+            className={`btn btn-sm btn-primary${saving ? ' btn--loading' : ''}`}
+            onClick={handleSave}
             disabled={saving || locating}
           >
-            Nonaktifkan
+            {saving ? 'Menyimpan...' : 'Simpan'}
           </button>
-        )}
-        <button
-          type="button"
-          className={`btn btn-sm btn-primary${saving ? ' btn--loading' : ''}`}
-          onClick={handleSave}
-          disabled={saving || locating}
-        >
-          {saving ? 'Menyimpan...' : 'Simpan'}
-        </button>
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -262,7 +298,8 @@ export default function OfficeLocationModal({
         <p className="office-geo-note">
           Berdiri di area kantor lalu klik <strong>Ambil Lokasi Saya</strong> untuk mengisi
           koordinat otomatis (atau tempel koordinat dari Google Maps). Kantor yang statusnya{' '}
-          <strong>Belum Diset</strong> akan menolak absensi QR sampai koordinat dan radius GPS
+          <strong>Belum Diset · Tanpa GPS</strong> masih menerima absensi QR tanpa pengecekan
+          jarak GPS — pengecekan GPS hanya aktif untuk kantor yang koordinat dan radiusnya sudah
           disimpan.
         </p>
 

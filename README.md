@@ -1,6 +1,6 @@
 # GSU Absensi
 
-Aplikasi manajemen absensi karyawan berbasis **React 19 + Vite 6 + Supabase** (Auth, PostgreSQL + RLS, Realtime) dengan halaman scan QR kantor (`/absen`), validasi GPS Geofencing *fail-closed*, penguncian perangkat (*Device Binding*), pengajuan & persetujuan cuti/izin atomik, serta ekspor laporan `.xls`.
+Aplikasi manajemen absensi karyawan berbasis **React 19 + Vite 6 + Supabase** (Auth, PostgreSQL + RLS, Realtime) dengan halaman scan QR kantor (`/absen`), GPS Geofencing per kantor (fail-open sementara untuk kantor yang belum diatur), Device Binding yang **sementara dinonaktifkan**, pengajuan & persetujuan cuti/izin atomik, serta ekspor laporan `.xls`.
 
 > **Untuk developer & AI coding agent:** Baca [`AGENTS.md`](./AGENTS.md) terlebih dahulu untuk peta arsitektur, aturan shift, aturan keamanan, dan keputusan UI/UX yang berlaku di proyek ini.
 
@@ -18,7 +18,7 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
 | Kantor | ID Kantor | Jadwal Shift Resmi | URL Tujuan QR | File QR Siap Cetak |
 | :--- | :--- | :--- | :--- | :--- |
 | **Tanah Lot 1** | `tanah-lot-1` | Pagi (`08.00–16.00`), Sore (`11.00–19.00`), Pagi & Sore (`08.00–19.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-1 | [`qr-absen-tanah-lot-1.png`](./assets/qr/qr-absen-tanah-lot-1.png) |
-| **Tanah Lot 2** | `tanah-lot-2` | Sore (`11.00–16.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-2 | [`qr-absen-tanah-lot-2.png`](./assets/qr/qr-absen-tanah-lot-2.png) |
+| **Tanah Lot 2** | `tanah-lot-2` | Sore (`11.00–19.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-2 | [`qr-absen-tanah-lot-2.png`](./assets/qr/qr-absen-tanah-lot-2.png) |
 | **Sanur** | `sanur` | Pagi (`07.00–15.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=sanur | [`qr-absen-sanur.png`](./assets/qr/qr-absen-sanur.png) |
 | **Tanjung Benoa** | `tanjung-benoa` | Pagi (`08.00–16.00`), Sore (`15.00–23.00`), Pagi & Sore (`08.00–23.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanjung-benoa | [`qr-absen-tanjung-benoa.png`](./assets/qr/qr-absen-tanjung-benoa.png) |
 | **KS Square** | `ks-square` | Pagi (`08.00–16.00`), Sore (`15.00–22.00`), Pagi & Sore (`08.00–22.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=ks-square | [`qr-absen-ks-square.png`](./assets/qr/qr-absen-ks-square.png) |
@@ -29,16 +29,16 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
 ## Fitur Utama & Keamanan
 
 - **Dashboard Berbasis Peran (`/`):**
-  - **Manajer / HR (`role: 'manager'`):** Rekap kehadiran seluruh karyawan, pencatatan absensi manual, manajemen direktori karyawan, persetujuan cuti/izin & izin ganti perangkat dalam transaksi atomik (`decide_leave_request` & `decide_device_change_request`), pengaturan koordinat GPS & radius per kantor, serta ekspor laporan `.xls`.
+  - **Manajer / HR (`role: 'manager'`):** Rekap kehadiran seluruh karyawan, pencatatan absensi manual, manajemen direktori karyawan, persetujuan cuti/izin dalam transaksi atomik (`decide_leave_request`), izin ganti perangkat (`decide_device_change_request`, saat ini dibekukan karena Device Binding nonaktif), izin ganti password (`decide_password_change_request`), pengaturan koordinat GPS & radius per kantor, serta ekspor laporan `.xls`.
   - **Karyawan (`role: 'employee'`):** Ringkasan kehadiran pribadi, status cuti & izin, pengajuan cuti/izin sakit, serta aktivitas harian.
 - **Absensi QR Tervalidasi di Server (`/absen`):**
-  - Check-in dibuka **1 jam sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift; tombol otomatis terkunci abu-abu di luar jam.
+  - Check-in dibuka **10 menit sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift; tombol otomatis terkunci abu-abu di luar jam.
   - Check-out terbuka **20 menit sebelum** jam selesai shift hingga pukul `23:59`.
-  - Seluruh pencatatan QR diproses atomik di server lewat RPC `public.submit_qr_attendance` yang memvalidasi geofence *fail-closed*, akurasi GPS (`<= 150 m`), device binding, jadwal shift, waktu WITA server, serta menentukan status otomatis `'Hadir'` atau `'Terlambat'`.
+  - Seluruh pencatatan QR diproses atomik di server lewat RPC `public.submit_qr_attendance` yang memvalidasi geofence bila kantor sudah diatur (fail-open sementara bila belum), akurasi GPS (`<= 150 m`, bila geofence aktif), jadwal shift, dan waktu WITA server, serta menentukan status otomatis `'Hadir'` (sampai 30 menit setelah jam mulai) atau `'Terlambat'` (30–60 menit). Device Binding saat ini **nonaktif** di frontend flag dan RPC server (migrasi `20261226`).
 - **Keamanan Berlapis (Database, Edge Function & HTTP):**
   - **RLS Ketat:** Karyawan hanya dapat membaca data miliknya sendiri (`employees`, `attendance_records`, `leave_requests`, `device_change_requests`), tidak bisa melakukan *direct write* ke `attendance_records`, dan role `anon` hanya bisa membaca `id, name` kantor serta katalog shift.
-  - **GPS Geofencing & Device Binding:** Mencegah absensi di luar radius kantor dan titip absen lintas HP (penggunaan perangkat baru wajib persetujuan Manajer/HR).
-  - **Edge Function `create-employee-account`:** Membutuhkan `verify_jwt: true`, `role = 'manager'`, dan pembatasan CORS ke allowlist origin resmi.
+  - **GPS Geofencing & Device Binding:** Bila koordinat & radius kantor sudah diatur HR, absensi di luar radius ditolak di server. Kantor yang belum diatur masih menerima QR (fail-open sementara) sampai semua kantor terkonfigurasi. Device Binding (satu HP per akun, perangkat baru wajib izin HR) **sementara dinonaktifkan**; antrean izin perangkat di Persetujuan HR dibekukan selama itu.
+  - **Edge Function `create-employee-account` & `change-own-password`:** Membutuhkan `verify_jwt: true`, pembatasan CORS ke allowlist origin resmi; `create-employee-account` wajib `role = 'manager'`, `change-own-password` wajib izin ganti password yang sudah disetujui HR.
   - **HTTP Security Headers & Enforcing CSP:** Diterapkan pada semua route melalui [`vercel.json`](./vercel.json) (`Strict-Transport-Security`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy` dengan `geolocation=(self)`, dan `Content-Security-Policy` enforcing).
 - **Sinkronisasi Realtime:** Perubahan data karyawan, absensi, cuti/izin, dan izin perangkat disinkronkan secara otomatis via Supabase Realtime.
 
@@ -78,11 +78,19 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
      4. `20261216_cleanup_indexes.sql`
      5. `20261217_security_hardening_p0.sql`
      6. `20261218_transactions_p1.sql`
-   - Deploy Edge Function [`supabase/functions/create-employee-account/index.ts`](./supabase/functions/create-employee-account/index.ts) dengan `verify_jwt: true`.
-     - *(Opsional)* Set secret **`ALLOWED_ORIGINS`** (daftar origin dipisah koma) bila menggunakan domain kustom/preview baru; jika belum diset, function otomatis memakai fallback allowlist produksi (`https://absensi-psi-nine.vercel.app`, URL preview Vercel proyek ini, serta `http://localhost` / `http://127.0.0.1`).
+     7. `20261219_employee_tenure_and_nip.sql`
+     8. `20261220_password_change_requests.sql`
+     9. `20261221_grant_service_role_requests.sql`
+     10. `20261222_allow_qr_without_geofence.sql`
+     11. `20261223_tanahlot2_sore_shift_11_19.sql`
+     12. `20261224_late_grace_30_minutes.sql`
+     13. `20261225_checkin_open_10_minutes_before.sql`
+     14. `20261226_temporarily_disable_device_binding.sql`
+   - Deploy Edge Functions [`create-employee-account`](./supabase/functions/create-employee-account/index.ts) dan [`change-own-password`](./supabase/functions/change-own-password/index.ts) dengan `verify_jwt: true`.
+     - *(Opsional)* Set secret **`ALLOWED_ORIGINS`** (daftar origin dipisah koma) bila menggunakan domain kustom/preview baru; jika belum diset, kedua function otomatis memakai fallback allowlist produksi (`https://absensi-psi-nine.vercel.app`, URL preview Vercel proyek ini, serta `http://localhost` / `http://127.0.0.1`).
    - Tambahkan akun Manajer/HR dan profil awal mengikuti panduan di [`docs/SUPABASE_SETUP.md`](./docs/SUPABASE_SETUP.md) dan [`docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md`](./docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md).
 
-   > **Wajib untuk operasional QR:** Pastikan **koordinat (`latitude`, `longitude`) dan `radius_meters` keenam cabang** sudah diisi melalui menu **Persetujuan HR → Lokasi Kantor**. Geofence bersifat *fail-closed*: cabang yang koordinat/radiusnya belum diisi akan menolak Check-in / Check-out QR.
+   > **Konfigurasi GPS per kantor:** Isi **koordinat (`latitude`, `longitude`) dan `radius_meters`** tiap cabang melalui menu **Persetujuan HR → Lokasi Kantor**. Geofence saat ini bersifat **fail-open sementara**: cabang yang sudah diatur menolak absensi di luar radius, sedangkan cabang yang belum diatur masih menerima check-in/check-out QR tanpa pengecekan jarak. Selesaikan konfigurasi keenam cabang agar semua kantor terlindungi GPS.
 
 4. **Jalankan server pengembangan lokal:**
    ```bash

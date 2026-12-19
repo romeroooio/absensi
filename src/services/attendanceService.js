@@ -10,8 +10,37 @@ export function formatIsoDate(dateObj) {
   return `${y}-${m}-${d}`;
 }
 
+const WITA_TIME_ZONE = 'Asia/Makassar';
+const witaFormatter = new Intl.DateTimeFormat('en-GB', {
+  timeZone: WITA_TIME_ZONE,
+  hourCycle: 'h23',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+
+/** Bagian tanggal/jam (WITA) dari sebuah Date, mengikuti zona waktu server. */
+export function getWitaParts(dateObj = new Date()) {
+  const parts = {};
+  witaFormatter.formatToParts(dateObj).forEach((part) => {
+    if (part.type !== 'literal') parts[part.type] = part.value;
+  });
+  // Beberapa browser melaporkan tengah malam WITA sebagai jam "24".
+  const hour = Number(parts.hour) % 24;
+  return {
+    year: Number(parts.year),
+    month: Number(parts.month),
+    day: Number(parts.day),
+    hour,
+    minute: Number(parts.minute),
+  };
+}
+
 export function getTodayIso() {
-  return formatIsoDate(new Date());
+  const { year, month, day } = getWitaParts(new Date());
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 export function formatShortDateId(dateStr) {

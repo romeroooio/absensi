@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
-import { getTodayIso } from '../../services/attendanceService.js';
+import { getTodayIso, getWitaParts } from '../../services/attendanceService.js';
 
 const STATUS_OPTIONS = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Tidak Hadir'];
 
 function getCurrentTimeHHMM() {
-  const now = new Date();
-  const h = String(now.getHours()).padStart(2, '0');
-  const m = String(now.getMinutes()).padStart(2, '0');
+  const { hour, minute } = getWitaParts(new Date());
+  const h = String(hour).padStart(2, '0');
+  const m = String(minute).padStart(2, '0');
   return `${h}:${m}`;
 }
 

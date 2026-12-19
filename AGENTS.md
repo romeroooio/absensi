@@ -8,7 +8,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 
 - **Nama Proyek:** `gsu-absensi-dashboard` (GSU Absensi)
 - **Frontend:** React 19 + Vite 6 + plain CSS (`src/styles/tokens.css`, `src/styles/global.css`, `src/features/auth/login.css`)
-- **Backend / Database:** Supabase (PostgreSQL, Supabase Auth, Row Level Security / RLS, Realtime Subscriptions, Edge Function `create-employee-account`)
+- **Backend / Database:** Supabase (PostgreSQL, Supabase Auth, Row Level Security / RLS, Realtime Subscriptions, Edge Functions `create-employee-account` & `change-own-password`)
 - **Hosting:** Vercel (SPA rewrite via `vercel.json`)
 - **Bahasa UI:** Bahasa Indonesia
 
@@ -91,7 +91,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 │   ├── schema.sql                   # Skema lengkap idempoten (tabel, RLS, RPC, seed, realtime)
 │   ├── migrations/                  # Skrip migrasi inkremental bertanggal (YYYYMMDD_*.sql)
 │   └── functions/
-│       └── create-employee-account/ # Edge Function Supabase untuk buat akun karyawan baru
+│       ├── create-employee-account/ # Edge Function Supabase untuk buat akun karyawan baru
+│       └── change-own-password/     # Edge Function izin ganti password (sekali pakai, 24 jam)
 └── docs/                            # Dokumentasi setup, role, deployment, & checklist maintenance (CHECKLIST_MAINTENANCE.md)
 ```
 
@@ -123,7 +124,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
   - Dibuka **10 menit sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift, berlaku seragam untuk semua shift (Pagi, Mid, Sore, Pagi & Sore).
   - Selama belum memilih shift atau jika semua shift kantor tutup (`allShiftsClosed`) atau shift terpilih di luar jam (`isCheckInClosed`), tombol submit berwarna abu-abu terkunci (`.absen-submit-btn--locked`) dan dinonaktifkan.
   - Opsi pada dropdown shift yang di luar jam ditandai `· Tutup` atau `· Belum buka` (tetap dapat dipilih agar user melihat jam buka/tutupnya).
-  - Status Check-in QR ditentukan server: `'Hadir'` sampai **30 menit** setelah jam mulai shift (`LATE_GRACE_MINUTES = 30`), `'Terlambat'` bila lebih dari **30 menit hingga 60 menit** setelah jam mulai shift, dan jendela check-in ditutup/terkunci lewat **60 menit**. Validasi shift, GPS/geofence (aktif bila koordinat & radius kantor sudah dikonfigurasi), akurasi GPS, device binding, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`.
+  - Status Check-in QR ditentukan server: `'Hadir'` sampai **30 menit** setelah jam mulai shift (`LATE_GRACE_MINUTES = 30`), `'Terlambat'` bila lebih dari **30 menit hingga 60 menit** setelah jam mulai shift, dan jendela check-in ditutup/terkunci lewat **60 menit**. Validasi shift, GPS/geofence (aktif bila koordinat & radius kantor sudah dikonfigurasi), akurasi GPS, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`. (Device Binding sementara nonaktif — lihat bagian D.)
 - **Check-out (`CHECKOUT_EARLY_TOLERANCE_MINUTES = 20`):**
   - Tombol Check-out terkunci (`.absen-checkout-btn--locked`) hingga **20 menit sebelum** jam selesai shift (`checkoutTime`), lalu terbuka hingga pukul `23:59`.
 - Karyawan yang sudah Check-in di satu kantor pada hari yang sama tidak boleh Check-in/Check-out dari QR kantor berbeda.
@@ -134,13 +135,13 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 - Geofence bersifat **opsional sementara** di server: bila kantor sudah memiliki `latitude`, `longitude`, dan `radius_meters` > 0, validasi jarak & akurasi GPS wajib lulus di RPC `public.submit_qr_attendance` (client hanya pre-check UX via `evaluateOfficeGeofence`). Bila lokasi kantor belum dikonfigurasi HR, check-in/check-out QR tetap diperbolehkan.
 
 ### D. Keamanan Lapis 2 — Device Binding & Izin Perangkat (`deviceUtils.js`)
-> **Status sementara (2026-12-19):** Keamanan Lapis 2 (Device Binding) **dinonaktifkan sementara** (`DEVICE_BINDING_ENABLED = false` di `src/features/absen/AbsenPage.jsx` serta di-bypass pada RPC `public.register_first_trusted_device` dan `public.submit_qr_attendance`) untuk kelancaran operasional check-in/check-out sambil menunggu diskusi dengan Manajer/HR. Tabel, kolom `trusted_device_*`, riwayat `device_change_requests`, dan UI persetujuan tetap dipertahankan agar mudah diaktifkan kembali atau diganti.
+> **Status sementara (2026-12-19):** Keamanan Lapis 2 (Device Binding) **dinonaktifkan sementara**. Satu-satunya flag frontend adalah `DEVICE_BINDING_ENABLED = false` yang diekspor dari `src/features/absen/deviceUtils.js` dan dipakai `AbsenPage.jsx`, `ApprovalsPage.jsx`, dan `App.jsx`; di server, validasi di-bypass pada RPC `public.register_first_trusted_device` dan `public.submit_qr_attendance` lewat migrasi `20261226_temporarily_disable_device_binding.sql`. Membalik flag frontend saja **tidak** mengaktifkan binding di server (keduanya harus dipasangkan). Selama nonaktif, antrean izin perangkat di Persetujuan HR disembunyikan/dibekukan (tidak dihitung di badge pending dan tidak bisa disetujui/ditolak) agar `trusted_device_*` tidak berubah diam-diam. Tabel, kolom `trusted_device_*`, riwayat `device_change_requests`, dan kode UI persetujuan tetap dipertahankan agar mudah diaktifkan kembali atau diganti.
 
-- HP/browser pertama karyawan saat membuka `/absen` otomatis didaftarkan ke `employees.trusted_device_id` via RPC `public.register_first_trusted_device` (indeks unik per `trusted_device_id`).
-- Jika akun dibuka di perangkat lain, atau perangkat tersebut sudah terdaftar ke akun karyawan lain (`mismatch` / `device_conflict`), akses absen diblokir (`renderDeviceBlockedStage`) dan karyawan hanya bisa mengajukan izin ganti perangkat ke `public.device_change_requests`.
-- Manajer/HR meninjau, menyetujui, atau menolak permintaan izin perangkat di halaman **Persetujuan** (`ApprovalsPage.jsx` & `ApprovalDetailModal.jsx`), tergabung bersama persetujuan cuti/izin.
+- Saat Device Binding diaktifkan kembali: HP/browser pertama karyawan saat membuka `/absen` otomatis didaftarkan ke `employees.trusted_device_id` via RPC `public.register_first_trusted_device` (indeks unik per `trusted_device_id`).
+- Saat aktif kembali: jika akun dibuka di perangkat lain, atau perangkat tersebut sudah terdaftar ke akun karyawan lain (`mismatch` / `device_conflict`), akses absen diblokir (`renderDeviceBlockedStage`) dan karyawan hanya bisa mengajukan izin ganti perangkat ke `public.device_change_requests`.
+- Saat aktif kembali: Manajer/HR meninjau, menyetujui, atau menolak permintaan izin perangkat di halaman **Persetujuan** (`ApprovalsPage.jsx` & `ApprovalDetailModal.jsx`), tergabung bersama persetujuan cuti/izin.
 - **Aturan pesan keamanan:** Jangan pernah menampilkan tips atau kalimat di UI yang membocorkan celah atau cara mengakali sistem (mis. menyarankan incognito/clear storage).
-- **Keamanan HTTP & Edge Function:** `vercel.json` menerapkan header keamanan (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` dengan `geolocation=(self)` dan `camera=(), microphone=()`, `Strict-Transport-Security` `max-age=63072000`, serta `Content-Security-Policy` enforcing yang mengizinkan Google Fonts dan Supabase HTTPS/WSS). Edge Function `create-employee-account` membatasi CORS ke origin produksi/preview Vercel proyek ini dan `localhost`/`127.0.0.1` (bukan `*`); env `ALLOWED_ORIGINS` (comma-separated) menjadi prioritas, dengan fallback ke allowlist produksi tersebut bila belum diset. Function wajib `verify_jwt: true` dan `role = 'manager'`.
+- **Keamanan HTTP & Edge Function:** `vercel.json` menerapkan header keamanan (`X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy` dengan `geolocation=(self)` dan `camera=(), microphone=()`, `Strict-Transport-Security` `max-age=63072000`, serta `Content-Security-Policy` enforcing yang mengizinkan Google Fonts dan Supabase HTTPS/WSS). Edge Functions `create-employee-account` dan `change-own-password` membatasi CORS ke origin produksi/preview Vercel proyek ini dan `localhost`/`127.0.0.1` (bukan `*`); env `ALLOWED_ORIGINS` (comma-separated) menjadi prioritas, dengan fallback ke allowlist produksi tersebut bila belum diset. Kedua function wajib `verify_jwt: true`; `create-employee-account` wajib `role = 'manager'`, sedangkan `change-own-password` mewajibkan izin ganti password yang sudah disetujui HR (sekali pakai, 24 jam).
 
 ### E. Keputusan UI/UX yang Sudah Final
 - **Layout navigasi:** Hanya memakai navigasi atas (`Topbar.jsx`); jangan mengembalikan sidebar kiri. Pada mobile, topbar tetap sticky menempel ke tepi atas.
@@ -158,7 +159,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
    - File migrasi baru di `supabase/migrations/YYYYMMDD_<nama_singkat>.sql` (idempoten, aman dijalankan di DB produksi yang sudah berisi data).
    - Disinkronkan ke `supabase/schema.sql` agar setup proyek baru tetap lengkap dalam satu kali eksekusi.
 2. Ingat: kode lokal yang terhubung ke Supabase live akan membaca tabel live (`offices`, `office_shifts`, dll.). Pastikan migrasi SQL sudah dijalankan di Supabase SQL Editor saat mengetes fitur yang bergantung pada tabel/kolom/RPC baru.
-3. Urutan migrasi hardening setelah `20261216_cleanup_indexes.sql`: `20261217_security_hardening_p0.sql` (RLS ketat, `submit_qr_attendance`, geofence fail-closed) lalu `20261218_transactions_p1.sql` (`decide_leave_request` & `decide_device_change_request` atomik). RPC persetujuan hanya untuk `private.is_manager()` dan menolak keputusan ulang.
+3. Urutan migrasi hardening setelah `20261216_cleanup_indexes.sql`: `20261217_security_hardening_p0.sql` (RLS ketat, `submit_qr_attendance`, geofence fail-closed saat itu — dilonggarkan menjadi fail-open sementara oleh `20261222`) lalu `20261218_transactions_p1.sql` (`decide_leave_request` & `decide_device_change_request` atomik). RPC persetujuan hanya untuk `private.is_manager()` dan menolak keputusan ulang.
 4. Migrasi `20261219_employee_tenure_and_nip.sql` menambahkan kolom opsional `employees.nip` (`text`, default `''`) dan `employees.join_date` (`date`) untuk input NIP, tampilan masa kerja real-time di `EmployeeProfile.jsx`, serta pengisian baris `Mulai Kerja` & `MASA KERJA` pada ekspor `.xls` di `ApprovalsPage.jsx`.
 5. Migrasi `20261220_password_change_requests.sql` menambahkan tabel `public.password_change_requests`, RLS ketat, Realtime, serta RPC atomik `public.decide_password_change_request` untuk alur izin ganti password (sekali pakai, berlaku 24 jam, tanpa menyimpan password di tabel DB) yang dieksekusi lewat Edge Function `change-own-password` (`verify_jwt: true`).
 6. Migrasi `20261221_grant_service_role_requests.sql` memberikan hak akses DML `service_role` pada `public.password_change_requests` dan `public.device_change_requests`.

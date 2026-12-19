@@ -9,6 +9,7 @@ import {
   getTodayIso,
   parseIsoDate,
 } from '../../services/attendanceService.js';
+import { DEVICE_BINDING_ENABLED } from '../absen/deviceUtils.js';
 import EmployeeFormModal from '../employees/EmployeeFormModal.jsx';
 import ApprovalDetailModal from './ApprovalDetailModal.jsx';
 import OfficeLocationModal from './OfficeLocationModal.jsx';
@@ -18,7 +19,9 @@ const TABS = ['Menunggu', 'Disetujui', 'Ditolak'];
 const KIND_FILTERS = [
   { value: 'all', label: 'Semua' },
   { value: 'leave', label: 'Cuti & Izin' },
-  { value: 'device', label: 'Perangkat' },
+  // Antrean perangkat dibekukan selama Device Binding nonaktif agar HR tidak
+  // menyetujui/menolak izin yang tidak berpengaruh ke absensi QR.
+  ...(DEVICE_BINDING_ENABLED ? [{ value: 'device', label: 'Perangkat' }] : []),
   { value: 'password', label: 'Ganti Password' },
 ];
 
@@ -65,6 +68,14 @@ function escapeHtml(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+/** Netralkan teks agar Excel tidak menafsirkannya sebagai formula saat membuka .xls HTML. */
+export function sanitizeSpreadsheetText(value) {
+  const text = String(value ?? '');
+  // "-" tunggal adalah sel kosong/placeholder yang sah, bukan formula.
+  if (text === '-') return text;
+  return /^[=+\-@\t\r\n]/.test(text) ? `'${text}` : text;
 }
 
 function resolveExportCell(employee, day, requests, attendanceRecords) {
@@ -240,10 +251,10 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
 
       return (
         `<td style="${borderCell} background-color:#C5E0B3; color:#000000; text-align:left; font-weight:600; mso-number-format:'\\@';">${escapeHtml(
-          summary.nip
+          sanitizeSpreadsheetText(summary.nip)
         )}</td>` +
         `<td style="${borderCell} background-color:#C5E0B3; color:#000000; text-align:left; font-weight:600;">${escapeHtml(
-          summary.name
+          sanitizeSpreadsheetText(summary.name)
         )}</td>` +
         numCell(summary.pagi, '#FFFFFF', `=COUNTIF(${range},"PAGI")`) +
         numCell(summary.mid, '#FFFFFF', `=COUNTIF(${range},"MID")`) +
@@ -295,7 +306,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
         .map(
           (emp) =>
             `<td style="${borderCell} background-color:#C5E0B4; color:#000000; font-weight:700; min-width:96px;">${escapeHtml(
-              hasEmployees ? String(emp.name || '').toUpperCase() : ''
+              sanitizeSpreadsheetText(hasEmployees ? String(emp.name || '').toUpperCase() : '')
             )}</td>`
         )
         .join('');
@@ -313,7 +324,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
         .map((cell) => {
           const weight = cell.text ? 'font-weight:600;' : '';
           return `<td style="${borderCell} background-color:${cell.bg}; color:${cell.color}; ${weight}">${escapeHtml(
-            cell.text
+            sanitizeSpreadsheetText(cell.text)
           )}</td>`;
         })
         .join('');
@@ -333,7 +344,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
         .map((emp) => {
           const joinLabel = emp.joinDate ? formatExcelDate(emp.joinDate) : '';
           return `<td style="${borderCell} background-color:#FFFF00; color:#000000; mso-number-format:'dd-mmm-yyyy';">${escapeHtml(
-            joinLabel
+            sanitizeSpreadsheetText(joinLabel)
           )}</td>`;
         })
         .join('');
@@ -350,7 +361,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
           const tenureFallback = emp.joinDate ? formatWorkTenure(emp.joinDate, endDateIso) : '';
           return `<td style="${borderCell} background-color:#C5E0B3; color:#000000;" x:fmla="${escapeHtml(
             fmla
-          )}">${escapeHtml(tenureFallback)}</td>`;
+          )}">${escapeHtml(sanitizeSpreadsheetText(tenureFallback))}</td>`;
         })
         .join('');
       leftHtml =
@@ -406,10 +417,13 @@ export default function ApprovalsPage({
   const [isEmployeeFormOpen, setIsEmployeeFormOpen] = useState(false);
   const [isOfficeLocationOpen, setIsOfficeLocationOpen] = useState(false);
   const [exportingXls, setExportingXls] = useState(false);
+  const [exportError, setExportError] = useState('');
 
   const allRequests = [
     ...requests.map((req) => ({ ...req, kind: 'leave' })),
-    ...deviceRequests.map((req) => ({ ...req, kind: 'device' })),
+    ...(DEVICE_BINDING_ENABLED
+      ? deviceRequests.map((req) => ({ ...req, kind: 'device' }))
+      : []),
     ...passwordRequests.map((req) => ({ ...req, kind: 'password' })),
   ].sort((a, b) =>
     String(b.createdAt || b.submittedAt || '').localeCompare(
@@ -438,14 +452,22 @@ export default function ApprovalsPage({
 
   const emptyRequestMessage =
     allRequests.length === 0
-      ? 'Belum ada pengajuan cuti, izin sakit, izin perangkat, atau ganti password.'
+      ? DEVICE_BINDING_ENABLED
+        ? 'Belum ada pengajuan cuti, izin sakit, izin perangkat, atau ganti password.'
+        : 'Belum ada pengajuan cuti, izin sakit, atau ganti password.'
       : searchQuery.trim() || kindFilter !== 'all'
         ? 'Tidak ada pengajuan yang sesuai dengan filter.'
         : `Belum ada pengajuan dengan status ${activeTab}.`;
 
   const selectedRequest = allRequests.find((r) => r.id === selectedRequestId) || null;
 
+  const exportPeriodDays = getRecapPeriodDays(getTodayIso());
+  const exportPeriodLabel = `${formatShortDateId(exportPeriodDays[0].iso)} – ${formatShortDateId(
+    exportPeriodDays[exportPeriodDays.length - 1].iso
+  )} ${exportPeriodDays[exportPeriodDays.length - 1].iso.slice(0, 4)}`;
+
   const handleDecision = async (requestId, nextStatus, note) => {
+    if (selectedRequest?.kind === 'device' && !DEVICE_BINDING_ENABLED) return;
     if (selectedRequest?.kind === 'device') {
       await onDeviceDecision?.(requestId, nextStatus, note);
     } else if (selectedRequest?.kind === 'password') {
@@ -464,6 +486,7 @@ export default function ApprovalsPage({
   const handleExportXls = async () => {
     if (exportingXls) return;
     setExportingXls(true);
+    setExportError('');
     try {
       const days = getRecapPeriodDays(getTodayIso());
       const exportAttendance = onEnsurePeriodLoaded
@@ -501,6 +524,10 @@ export default function ApprovalsPage({
       link.click();
       document.body.removeChild(link);
       URL.revokeObjectURL(url);
+    } catch (err) {
+      setExportError(
+        err?.message || 'Gagal mengekspor laporan .xls. Periksa koneksi lalu coba lagi.'
+      );
     } finally {
       setExportingXls(false);
     }
@@ -511,7 +538,10 @@ export default function ApprovalsPage({
       <div className="page-header">
         <div>
           <h1>Persetujuan HR</h1>
-          <p>Tinjau pengajuan cuti, izin sakit, izin perangkat baru, dan ganti password karyawan</p>
+          <p>
+            Tinjau pengajuan cuti, izin sakit
+            {DEVICE_BINDING_ENABLED ? ', izin perangkat baru' : ''}, dan ganti password karyawan
+          </p>
         </div>
         <div className="page-header-actions">
           <button
@@ -536,10 +566,16 @@ export default function ApprovalsPage({
             onClick={handleExportXls}
             disabled={exportingXls}
           >
-            Ekspor .xls
+            Ekspor .xls ({exportPeriodLabel})
           </button>
         </div>
       </div>
+
+      {exportError && (
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
+          {exportError}
+        </div>
+      )}
 
       <section className="panel" aria-label="Daftar pengajuan persetujuan HR">
         <div className="filter-bar approvals-filter-bar">
