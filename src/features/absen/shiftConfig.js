@@ -1,5 +1,6 @@
 export const CHECKIN_OPEN_BEFORE_MINUTES = 60;
 export const CHECKIN_CLOSE_AFTER_MINUTES = 60;
+export const LATE_GRACE_MINUTES = 30;
 export const CHECKOUT_EARLY_TOLERANCE_MINUTES = 20;
 
 export const OFFICE_LIST = [

@@ -123,7 +123,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
   - Dibuka **1 jam sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift, berlaku seragam untuk semua shift (Pagi, Mid, Sore, Pagi & Sore).
   - Selama belum memilih shift atau jika semua shift kantor tutup (`allShiftsClosed`) atau shift terpilih di luar jam (`isCheckInClosed`), tombol submit berwarna abu-abu terkunci (`.absen-submit-btn--locked`) dan dinonaktifkan.
   - Opsi pada dropdown shift yang di luar jam ditandai `· Tutup` atau `· Belum buka` (tetap dapat dipilih agar user melihat jam buka/tutupnya).
-  - Status Check-in QR ditentukan server: `'Hadir'` bila check-in paling lambat pada jam mulai shift, `'Terlambat'` bila masih dalam jendela check-in setelah jam mulai. Validasi shift, GPS/geofence (aktif bila koordinat & radius kantor sudah dikonfigurasi), akurasi GPS, device binding, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`.
+  - Status Check-in QR ditentukan server: `'Hadir'` sampai **30 menit** setelah jam mulai shift (`LATE_GRACE_MINUTES = 30`), `'Terlambat'` bila lebih dari **30 menit hingga 60 menit** setelah jam mulai shift, dan jendela check-in ditutup/terkunci lewat **60 menit**. Validasi shift, GPS/geofence (aktif bila koordinat & radius kantor sudah dikonfigurasi), akurasi GPS, device binding, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`.
 - **Check-out (`CHECKOUT_EARLY_TOLERANCE_MINUTES = 20`):**
   - Tombol Check-out terkunci (`.absen-checkout-btn--locked`) hingga **20 menit sebelum** jam selesai shift (`checkoutTime`), lalu terbuka hingga pukul `23:59`.
 - Karyawan yang sudah Check-in di satu kantor pada hari yang sama tidak boleh Check-in/Check-out dari QR kantor berbeda.
@@ -161,6 +161,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 5. Migrasi `20261220_password_change_requests.sql` menambahkan tabel `public.password_change_requests`, RLS ketat, Realtime, serta RPC atomik `public.decide_password_change_request` untuk alur izin ganti password (sekali pakai, berlaku 24 jam, tanpa menyimpan password di tabel DB) yang dieksekusi lewat Edge Function `change-own-password` (`verify_jwt: true`).
 6. Migrasi `20261221_grant_service_role_requests.sql` memberikan hak akses DML `service_role` pada `public.password_change_requests` dan `public.device_change_requests`.
 7. Migrasi `20261222_allow_qr_without_geofence.sql` melonggarkan RPC `public.submit_qr_attendance` agar kantor yang belum diatur koordinat/radius GPS tetap dapat melakukan check-in dan check-out QR, sembari tetap memvalidasi GPS & radius untuk kantor yang sudah dikonfigurasi.
+8. Migrasi `20261223_tanahlot2_sore_shift_11_19.sql` memperbarui jam selesai shift `sore` kantor `tanah-lot-2` menjadi `11:00–19:00` WITA.
+9. Migrasi `20261224_late_grace_30_minutes.sql` menambahkan toleransi keterlambatan check-in QR selama 30 menit (`<= 30` menit = `Hadir`, `> 30–60` menit = `Terlambat`, `> 60` menit = terkunci/tutup).
 
 ---
 

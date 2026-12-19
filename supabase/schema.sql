@@ -718,7 +718,7 @@ begin
       where id = v_emp_id;
     end if;
 
-    v_status := case when v_minutes > v_start_min then 'Terlambat' else 'Hadir' end;
+    v_status := case when v_minutes > (v_start_min + 30) then 'Terlambat' else 'Hadir' end;
 
     insert into public.attendance_records (
       employee_id,
