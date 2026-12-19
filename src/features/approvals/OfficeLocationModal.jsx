@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { MapPinIcon } from '../../components/common/Icons.jsx';
 import {
@@ -24,6 +24,15 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [savedMsg, setSavedMsg] = useState('');
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const [copyState, setCopyState] = useState('');
+  const copyTimeoutRef = useRef(null);
+
+  useEffect(
+    () => () => {
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    },
+    []
+  );
 
   useEffect(() => {
     setLatitude(
@@ -37,6 +46,34 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
     );
     setConfirmingClear(false);
   }, [office.latitude, office.longitude, office.radiusMeters]);
+
+  const handleCopyLink = async () => {
+    const link = `${window.location.origin}/absen?office=${office.id}`;
+    let copied;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      let textarea = null;
+      try {
+        textarea = document.createElement('textarea');
+        textarea.value = link;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        if (textarea && textarea.parentNode) textarea.parentNode.removeChild(textarea);
+      }
+    }
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    setCopyState(copied ? 'copied' : 'failed');
+    copyTimeoutRef.current = setTimeout(() => setCopyState(''), 2000);
+  };
 
   const handleCaptureGps = async () => {
     if (locating || saving) return;
@@ -161,6 +198,13 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
           <MapPinIcon />
           <span>{locating ? 'Membaca GPS...' : 'Ambil Lokasi Saya'}</span>
         </button>
+        <button type="button" className="btn-copy-link" onClick={handleCopyLink}>
+          {copyState === 'copied'
+            ? 'Tersalin!'
+            : copyState === 'failed'
+              ? 'Gagal menyalin'
+              : 'Salin Link QR'}
+        </button>
       </div>
 
       <div className="office-geo-fields">
@@ -282,6 +326,7 @@ export default function OfficeLocationModal({
   offices = [],
   onSaveOfficeLocation,
 }) {
+  const configuredCount = offices.filter((office) => hasOfficeGeofence(office)).length;
   return (
     <Modal
       isOpen={isOpen}
@@ -302,6 +347,17 @@ export default function OfficeLocationModal({
           jarak GPS — pengecekan GPS hanya aktif untuk kantor yang koordinat dan radiusnya sudah
           disimpan.
         </p>
+
+        {offices.length === 0 ? (
+          <div className="office-geo-summary-bar" role="status">
+            Belum ada kantor
+          </div>
+        ) : (
+          <div className="office-geo-summary-bar" role="status">
+            {configuredCount} dari {offices.length} kantor sudah aktif GPS ·{' '}
+            {offices.length - configuredCount} kantor masih tanpa pengecekan jarak
+          </div>
+        )}
 
         <div className="office-geo-list">
           {offices.map((office) => (

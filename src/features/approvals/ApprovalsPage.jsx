@@ -6,6 +6,8 @@ import {
   formatShortDateId,
   formatWorkTenure,
   getRecapPeriodDays,
+  getRecapPeriodOptions,
+  getRecapPeriodStartIso,
   getTodayIso,
   parseIsoDate,
 } from '../../services/attendanceService.js';
@@ -294,7 +296,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
       continue;
     }
 
-    let leftHtml = '';
+    let leftHtml;
     if (rowNum === 3) {
       leftHtml =
         `<td style="${borderCell} background-color:#FFFF00; color:#000000; font-weight:700;">Date :</td>` +
@@ -420,6 +422,9 @@ export default function ApprovalsPage({
   const [exportingXls, setExportingXls] = useState(false);
   const [exportError, setExportError] = useState('');
   const [showIosExportHint, setShowIosExportHint] = useState(false);
+  const [selectedExportStart, setSelectedExportStart] = useState(() =>
+    getRecapPeriodStartIso(getTodayIso())
+  );
 
   const allRequests = [
     ...requests.map((req) => ({ ...req, kind: 'leave' })),
@@ -463,10 +468,20 @@ export default function ApprovalsPage({
 
   const selectedRequest = allRequests.find((r) => r.id === selectedRequestId) || null;
 
-  const exportPeriodDays = getRecapPeriodDays(getTodayIso());
-  const exportPeriodLabel = `${formatShortDateId(exportPeriodDays[0].iso)} – ${formatShortDateId(
-    exportPeriodDays[exportPeriodDays.length - 1].iso
-  )} ${exportPeriodDays[exportPeriodDays.length - 1].iso.slice(0, 4)}`;
+  const exportPeriodOptions = getRecapPeriodOptions(getTodayIso(), 5, 1);
+  const selectedExportOption =
+    exportPeriodOptions.find((option) => option.startIso === selectedExportStart) ||
+    exportPeriodOptions.find((option) => option.isCurrent) ||
+    exportPeriodOptions[0] ||
+    null;
+  const fallbackExportDays = selectedExportOption ? null : getRecapPeriodDays(getTodayIso());
+  const exportPeriodLabel = selectedExportOption
+    ? `${formatShortDateId(selectedExportOption.startIso)} – ${formatShortDateId(
+        selectedExportOption.endIso
+      )} ${selectedExportOption.endIso.slice(0, 4)}`
+    : `${formatShortDateId(fallbackExportDays[0].iso)} – ${formatShortDateId(
+        fallbackExportDays[fallbackExportDays.length - 1].iso
+      )} ${fallbackExportDays[fallbackExportDays.length - 1].iso.slice(0, 4)}`;
 
   const handleDecision = async (requestId, nextStatus, note) => {
     if (selectedRequest?.kind === 'device' && !DEVICE_BINDING_ENABLED) return;
@@ -491,7 +506,10 @@ export default function ApprovalsPage({
     setExportError('');
     setShowIosExportHint(false);
     try {
-      const days = getRecapPeriodDays(getTodayIso());
+      const selectedOption = exportPeriodOptions.find(
+        (option) => option.startIso === selectedExportStart
+      );
+      const days = getRecapPeriodDays(selectedOption ? selectedExportStart : getTodayIso());
       const exportAttendance = onEnsurePeriodLoaded
         ? (await onEnsurePeriodLoaded(days[0].iso)) || attendanceRecords
         : attendanceRecords;
@@ -566,6 +584,19 @@ export default function ApprovalsPage({
             <PlusIcon />
             <span>Tambah Karyawan</span>
           </button>
+          <select
+            className="select-control"
+            aria-label="Periode ekspor .xls"
+            value={selectedExportOption ? selectedExportOption.startIso : selectedExportStart}
+            onChange={(e) => setSelectedExportStart(e.target.value)}
+            disabled={exportingXls}
+          >
+            {exportPeriodOptions.map((option) => (
+              <option key={option.startIso} value={option.startIso}>
+                {option.shortLabel}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             className={`btn btn-primary${exportingXls ? ' btn--loading' : ''}`}

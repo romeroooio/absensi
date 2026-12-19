@@ -86,6 +86,11 @@ export default function Topbar({
                 className={`nav-pill ${isActive ? 'active' : ''}`}
                 onClick={() => handleNavigate(item.id)}
                 aria-current={isActive ? 'page' : undefined}
+                aria-label={
+                  item.id === 'approvals' && pendingCount > 0
+                    ? `${item.label}, ${pendingCount} menunggu`
+                    : undefined
+                }
               >
                 <Icon />
                 <span>{item.label}</span>
@@ -139,6 +144,11 @@ export default function Topbar({
                 className={`mobile-menu-item ${isActive ? 'active' : ''}`}
                 onClick={() => handleNavigate(item.id)}
                 aria-current={isActive ? 'page' : undefined}
+                aria-label={
+                  item.id === 'approvals' && pendingCount > 0
+                    ? `${item.label}, ${pendingCount} menunggu`
+                    : undefined
+                }
               >
                 <Icon />
                 <span>{item.label}</span>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { CloseIcon } from './Icons.jsx';
 
 let openModalCount = 0;
@@ -57,6 +57,30 @@ function unlockBodyScroll() {
   window.scrollTo({ top: savedScrollY, left: 0, behavior: 'instant' });
 }
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select, textarea, [tabindex]:not([tabindex="-1"])';
+
+function getFocusableElements(container) {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll(FOCUSABLE_SELECTOR)).filter((el) => {
+    if (el.disabled) return false;
+    if (el instanceof HTMLInputElement && el.type === 'hidden') return false;
+    if (typeof el.tabIndex === 'number' && el.tabIndex < 0) return false;
+    const style = window.getComputedStyle(el);
+    if (style.display === 'none' || style.visibility === 'hidden') return false;
+    return el.getClientRects().length > 0;
+  });
+}
+
+function focusElement(el) {
+  if (!el || typeof el.focus !== 'function') return;
+  try {
+    el.focus({ preventScroll: true });
+  } catch {
+    el.focus();
+  }
+}
+
 export default function Modal({
   isOpen,
   onClose,
@@ -67,6 +91,8 @@ export default function Modal({
   hasUnsavedChanges = false,
 }) {
   const titleId = useId();
+  const dialogRef = useRef(null);
+  const returnFocusRef = useRef(null);
   const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
 
   useEffect(() => {
@@ -97,6 +123,28 @@ export default function Modal({
         } else {
           onClose();
         }
+        return;
+      }
+      if (event.key !== 'Tab') return;
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      const focusables = getFocusableElements(dialog);
+      if (focusables.length === 0) {
+        event.preventDefault();
+        focusElement(dialog);
+        return;
+      }
+      const activeIndex = focusables.indexOf(document.activeElement);
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey) {
+        if (activeIndex <= 0) {
+          event.preventDefault();
+          focusElement(last);
+        }
+      } else if (activeIndex === -1 || activeIndex === focusables.length - 1) {
+        event.preventDefault();
+        focusElement(first);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -119,6 +167,36 @@ export default function Modal({
     };
   }, [isOpen]);
 
+  useEffect(() => {
+    if (!isOpen || typeof document === 'undefined') return undefined;
+    const dialog = dialogRef.current;
+    if (!dialog) return undefined;
+
+    const activeElement = document.activeElement;
+    if (
+      activeElement instanceof HTMLElement &&
+      activeElement !== document.body &&
+      !dialog.contains(activeElement)
+    ) {
+      returnFocusRef.current = activeElement;
+    }
+
+    const focusables = getFocusableElements(dialog);
+    focusElement(focusables[0] || dialog);
+
+    return () => {
+      const target = returnFocusRef.current;
+      returnFocusRef.current = null;
+      if (target && document.contains(target) && typeof target.focus === 'function') {
+        try {
+          target.focus({ preventScroll: true });
+        } catch {
+          target.focus();
+        }
+      }
+    };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -131,7 +209,7 @@ export default function Modal({
         if (e.target === e.currentTarget) requestClose();
       }}
     >
-      <div className="modal-dialog">
+      <div className="modal-dialog" ref={dialogRef} tabIndex={-1}>
         <div className="modal-header">
           <div>
             <h2 id={titleId}>{title}</h2>

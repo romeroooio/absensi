@@ -6,7 +6,11 @@ import {
   MapPinIcon,
 } from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
-import { formatFullDateId, getTodayIso } from '../../services/attendanceService.js';
+import {
+  formatFullDateId,
+  getTodayIso,
+  getWitaParts,
+} from '../../services/attendanceService.js';
 import {
   GPS_FRESHNESS_TTL_MS,
   evaluateOfficeGeofence,
@@ -39,6 +43,23 @@ import {
 function formatDisplayTime(hhmm) {
   if (!hhmm) return '-';
   return String(hhmm).replace(':', '.');
+}
+
+function minutesUntilTime(nowDate, hhmm) {
+  if (!hhmm) return null;
+  const [targetHour, targetMinute] = String(hhmm).split(':').map(Number);
+  if (!Number.isFinite(targetHour) || !Number.isFinite(targetMinute)) return null;
+  const { hour, minute } = getWitaParts(nowDate);
+  const diff = targetHour * 60 + targetMinute - (hour * 60 + minute);
+  return diff > 0 ? diff : null;
+}
+
+function CountdownPill({ text }) {
+  return (
+    <span className="absen-countdown-pill" aria-live="off">
+      {text}
+    </span>
+  );
 }
 
 function AlertTriangleIcon() {
@@ -158,7 +179,14 @@ export default function AbsenPage({
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(new Date());
+      setNow((prev) => {
+        const next = new Date();
+        const prevParts = getWitaParts(prev);
+        const nextParts = getWitaParts(next);
+        return prevParts.hour === nextParts.hour && prevParts.minute === nextParts.minute
+          ? prev
+          : next;
+      });
     }, 1000);
     return () => clearInterval(timer);
   }, []);
@@ -1110,17 +1138,23 @@ export default function AbsenPage({
     const isWindowLocked = isCheckInClosed || allShiftsClosed;
     const isCheckInLocked =
       isWindowLocked || !selectedShiftObj || (isGeofenceRequired && geoState.status !== 'inside');
+    const selectedCountdownMinutes =
+      checkInAvailability?.reason === 'too_early'
+        ? minutesUntilTime(now, checkInAvailability.openTime)
+        : null;
 
     let officeClosedBanner = null;
+    let officeClosedOpenTime = null;
+    let officeClosedCountdownMinutes = null;
     if (allShiftsClosed && !selectedShiftObj) {
       const tooEarlyItems = shiftAvailabilities.filter(
         (item) => item.availability.reason === 'too_early' && item.availability.openTime
       );
-      const nextOpenTime =
-        tooEarlyItems
-          .map((item) => item.availability.openTime)
-          .sort()[0]
-          ?.replace(':', '.') || null;
+      const nextOpenTimeRaw =
+        tooEarlyItems.map((item) => item.availability.openTime).sort()[0] || null;
+      const nextOpenTime = nextOpenTimeRaw?.replace(':', '.') || null;
+      officeClosedOpenTime = nextOpenTimeRaw;
+      officeClosedCountdownMinutes = minutesUntilTime(now, nextOpenTimeRaw);
 
       if (tooEarlyItems.length === shiftAvailabilities.length && nextOpenTime) {
         officeClosedBanner = {
@@ -1196,6 +1230,11 @@ export default function AbsenPage({
                     : 'Batas Waktu Check-in Sudah Tutup'}
                 </h2>
                 <p>{checkInAvailability.message}</p>
+                {selectedCountdownMinutes > 0 && (
+                  <CountdownPill
+                    text={`Dibuka dalam ${selectedCountdownMinutes} menit (pukul ${formatDisplayTime(checkInAvailability.openTime)} WITA)`}
+                  />
+                )}
               </div>
             </div>
           ) : (
@@ -1215,6 +1254,11 @@ export default function AbsenPage({
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h2>{officeClosedBanner.title}</h2>
                 <p>{officeClosedBanner.message}</p>
+                {officeClosedCountdownMinutes > 0 && officeClosedOpenTime && (
+                  <CountdownPill
+                    text={`Dibuka dalam ${officeClosedCountdownMinutes} menit (pukul ${formatDisplayTime(officeClosedOpenTime)} WITA)`}
+                  />
+                )}
               </div>
             </div>
           )
@@ -1262,6 +1306,10 @@ export default function AbsenPage({
       targetOfficeId,
       officeShifts
     );
+    const checkoutCountdownMinutes =
+      availability.reason === 'locked_until_time'
+        ? minutesUntilTime(now, availability.unlockTime)
+        : null;
 
     return (
       <div className="absen-stage">
@@ -1337,6 +1385,11 @@ export default function AbsenPage({
           <p className="absen-checkout-status" role="status" aria-live="polite">
             {availability.message}
           </p>
+          {checkoutCountdownMinutes > 0 && (
+            <CountdownPill
+              text={`Check-out terbuka dalam ${checkoutCountdownMinutes} menit (pukul ${formatDisplayTime(availability.unlockTime)} WITA)`}
+            />
+          )}
         </div>
       </div>
     );
@@ -1478,9 +1531,9 @@ export default function AbsenPage({
             <CalendarIcon />
             <span>{formatFullDateId(todayIso)}</span>
           </span>
-          <span className="absen-meta-item absen-meta-clock">
+          <span className="absen-meta-item absen-meta-clock absen-live-clock">
             <ClockIcon />
-            <strong>{formatDisplayTime(formatTimeHHMM(now))}</strong>
+            <strong>{formatDisplayTime(formatTimeHHMM(now))} WITA</strong>
           </span>
         </div>
 

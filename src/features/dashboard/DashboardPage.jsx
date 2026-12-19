@@ -31,14 +31,18 @@ export default function DashboardPage({
   );
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
   const [periodError, setPeriodError] = useState('');
+  const [isPeriodLoading, setIsPeriodLoading] = useState(false);
 
   const loadPeriod = useCallback(async () => {
     if (!onEnsurePeriodLoaded) return;
+    setIsPeriodLoading(true);
     try {
       await onEnsurePeriodLoaded(periodStartDate);
       setPeriodError('');
     } catch {
       setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+    } finally {
+      setIsPeriodLoading(false);
     }
   }, [periodStartDate, onEnsurePeriodLoaded]);
 
@@ -147,6 +151,12 @@ export default function DashboardPage({
           </div>
         </article>
       </section>
+
+      {isPeriodLoading && (
+        <p className="absen-skeleton-caption" role="status" aria-live="polite">
+          Memuat periode absensi...
+        </p>
+      )}
 
       {periodError && (
         <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
