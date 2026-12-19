@@ -630,40 +630,39 @@ begin
     raise exception 'OFFICE_INVALID: Kantor tidak ditemukan.';
   end if;
 
-  -- Geofence fail-closed: kantor wajib memiliki koordinat dan radius aktif.
-  if v_office.latitude is null
-     or v_office.longitude is null
-     or v_office.radius_meters is null
-     or v_office.radius_meters <= 0 then
-    raise exception 'GEOFENCE_NOT_CONFIGURED: Lokasi geofence kantor belum dikonfigurasi HR. Hubungi Manajer/HR terlebih dahulu.';
-  end if;
+  -- Geofence opsional: bila koordinat & radius kantor sudah diisi HR, validasi GPS dan radius wajib lulus.
+  -- Bila koordinat kantor belum diatur, check-in & check-out QR tetap diperbolehkan.
+  if v_office.latitude is not null
+     and v_office.longitude is not null
+     and v_office.radius_meters is not null
+     and v_office.radius_meters > 0 then
+    if p_accuracy_meters is null
+       or p_accuracy_meters <= 0
+       or p_accuracy_meters > 150 then
+      raise exception 'GPS_ACCURACY_TOO_LOW: Akurasi GPS terlalu rendah atau tidak tersedia. Aktifkan lokasi GPS yang akurat lalu coba lagi.';
+    end if;
 
-  if p_accuracy_meters is null
-     or p_accuracy_meters <= 0
-     or p_accuracy_meters > 150 then
-    raise exception 'GPS_ACCURACY_TOO_LOW: Akurasi GPS terlalu rendah atau tidak tersedia. Aktifkan lokasi GPS yang akurat lalu coba lagi.';
-  end if;
+    if p_latitude is null
+       or p_longitude is null
+       or p_latitude < -90
+       or p_latitude > 90
+       or p_longitude < -180
+       or p_longitude > 180 then
+      raise exception 'GPS_INVALID: Koordinat lokasi GPS tidak valid.';
+    end if;
 
-  if p_latitude is null
-     or p_longitude is null
-     or p_latitude < -90
-     or p_latitude > 90
-     or p_longitude < -180
-     or p_longitude > 180 then
-    raise exception 'GPS_INVALID: Koordinat lokasi GPS tidak valid.';
-  end if;
+    v_dlat := radians(p_latitude - v_office.latitude);
+    v_dlon := radians(p_longitude - v_office.longitude);
+    v_a := power(sin(v_dlat / 2), 2)
+      + cos(radians(v_office.latitude)) * cos(radians(p_latitude))
+      * power(sin(v_dlon / 2), 2);
+    v_a := greatest(0, least(1, v_a));
+    v_distance := 6371000 * 2 * atan2(sqrt(v_a), sqrt(1 - v_a));
 
-  v_dlat := radians(p_latitude - v_office.latitude);
-  v_dlon := radians(p_longitude - v_office.longitude);
-  v_a := power(sin(v_dlat / 2), 2)
-    + cos(radians(v_office.latitude)) * cos(radians(p_latitude))
-    * power(sin(v_dlon / 2), 2);
-  v_a := greatest(0, least(1, v_a));
-  v_distance := 6371000 * 2 * atan2(sqrt(v_a), sqrt(1 - v_a));
-
-  if v_distance > v_office.radius_meters then
-    raise exception 'OUTSIDE_GEOFENCE: Lokasi Anda berada di luar radius % (jarak terdeteksi % m, batas maksimal % m).',
-      v_office.name, round(v_distance::numeric), v_office.radius_meters;
+    if v_distance > v_office.radius_meters then
+      raise exception 'OUTSIDE_GEOFENCE: Lokasi Anda berada di luar radius % (jarak terdeteksi % m, batas maksimal % m).',
+        v_office.name, round(v_distance::numeric), v_office.radius_meters;
+    end if;
   end if;
 
   -- Waktu resmi server dalam WITA (Asia/Makassar).

@@ -123,7 +123,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
   - Dibuka **1 jam sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift, berlaku seragam untuk semua shift (Pagi, Mid, Sore, Pagi & Sore).
   - Selama belum memilih shift atau jika semua shift kantor tutup (`allShiftsClosed`) atau shift terpilih di luar jam (`isCheckInClosed`), tombol submit berwarna abu-abu terkunci (`.absen-submit-btn--locked`) dan dinonaktifkan.
   - Opsi pada dropdown shift yang di luar jam ditandai `· Tutup` atau `· Belum buka` (tetap dapat dipilih agar user melihat jam buka/tutupnya).
-  - Status Check-in QR ditentukan server: `'Hadir'` bila check-in paling lambat pada jam mulai shift, `'Terlambat'` bila masih dalam jendela check-in setelah jam mulai. Validasi shift, GPS/geofence (fail-closed), akurasi GPS, device binding, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`.
+  - Status Check-in QR ditentukan server: `'Hadir'` bila check-in paling lambat pada jam mulai shift, `'Terlambat'` bila masih dalam jendela check-in setelah jam mulai. Validasi shift, GPS/geofence (aktif bila koordinat & radius kantor sudah dikonfigurasi), akurasi GPS, device binding, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`.
 - **Check-out (`CHECKOUT_EARLY_TOLERANCE_MINUTES = 20`):**
   - Tombol Check-out terkunci (`.absen-checkout-btn--locked`) hingga **20 menit sebelum** jam selesai shift (`checkoutTime`), lalu terbuka hingga pukul `23:59`.
 - Karyawan yang sudah Check-in di satu kantor pada hari yang sama tidak boleh Check-in/Check-out dari QR kantor berbeda.
@@ -131,7 +131,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 ### C. Keamanan Lapis 1 — GPS Geofencing per Kantor
 - Kolom di `public.offices`: `latitude`, `longitude`, `radius_meters` (rentang valid `10–5000` meter, default rekomendasi `75` m saat mengisi lewat tombol **"Ambil Lokasi Saya"** di `OfficeLocationModal.jsx`).
 - Pengaturan koordinat & radius dilakukan oleh Manajer/HR di menu **Persetujuan → Lokasi Kantor**, **tidak** mengubah isi URL QR code yang sudah dicetak (`?office=<id>`).
-- Geofence bersifat **fail-closed** di server: kantor wajib memiliki `latitude`, `longitude`, dan `radius_meters`; bila belum diisi, check-in/check-out QR ditolak. Validasi jarak & akurasi GPS dilakukan di RPC `public.submit_qr_attendance` (client hanya pre-check UX via `evaluateOfficeGeofence`).
+- Geofence bersifat **opsional sementara** di server: bila kantor sudah memiliki `latitude`, `longitude`, dan `radius_meters` > 0, validasi jarak & akurasi GPS wajib lulus di RPC `public.submit_qr_attendance` (client hanya pre-check UX via `evaluateOfficeGeofence`). Bila lokasi kantor belum dikonfigurasi HR, check-in/check-out QR tetap diperbolehkan.
 
 ### D. Keamanan Lapis 2 — Device Binding & Izin Perangkat (`deviceUtils.js`)
 - HP/browser pertama karyawan saat membuka `/absen` otomatis didaftarkan ke `employees.trusted_device_id` via RPC `public.register_first_trusted_device` (indeks unik per `trusted_device_id`).
@@ -159,6 +159,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 3. Urutan migrasi hardening setelah `20261216_cleanup_indexes.sql`: `20261217_security_hardening_p0.sql` (RLS ketat, `submit_qr_attendance`, geofence fail-closed) lalu `20261218_transactions_p1.sql` (`decide_leave_request` & `decide_device_change_request` atomik). RPC persetujuan hanya untuk `private.is_manager()` dan menolak keputusan ulang.
 4. Migrasi `20261219_employee_tenure_and_nip.sql` menambahkan kolom opsional `employees.nip` (`text`, default `''`) dan `employees.join_date` (`date`) untuk input NIP, tampilan masa kerja real-time di `EmployeeProfile.jsx`, serta pengisian baris `Mulai Kerja` & `MASA KERJA` pada ekspor `.xls` di `ApprovalsPage.jsx`.
 5. Migrasi `20261220_password_change_requests.sql` menambahkan tabel `public.password_change_requests`, RLS ketat, Realtime, serta RPC atomik `public.decide_password_change_request` untuk alur izin ganti password (sekali pakai, berlaku 24 jam, tanpa menyimpan password di tabel DB) yang dieksekusi lewat Edge Function `change-own-password` (`verify_jwt: true`).
+6. Migrasi `20261221_grant_service_role_requests.sql` memberikan hak akses DML `service_role` pada `public.password_change_requests` dan `public.device_change_requests`.
+7. Migrasi `20261222_allow_qr_without_geofence.sql` melonggarkan RPC `public.submit_qr_attendance` agar kantor yang belum diatur koordinat/radius GPS tetap dapat melakukan check-in dan check-out QR, sembari tetap memvalidasi GPS & radius untuk kantor yang sudah dikonfigurasi.
 
 ---
 
