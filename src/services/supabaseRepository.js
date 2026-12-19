@@ -381,7 +381,7 @@ export async function createEmployeeWithAccountInDb(employeeData) {
   });
 
   if (error) {
-    let serverMessage = '';
+    let serverMessage;
     try {
       const errorBody = await error.context?.json?.();
       serverMessage = errorBody?.error || '';
@@ -878,7 +878,7 @@ export async function changeOwnPasswordInDb({
   });
 
   if (error) {
-    let serverMessage = '';
+    let serverMessage;
     try {
       const errorBody = await error.context?.json?.();
       serverMessage = errorBody?.error || '';

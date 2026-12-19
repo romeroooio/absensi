@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import AppShell from '../components/layout/AppShell.jsx';
 import { CheckCircleIcon } from '../components/common/Icons.jsx';
 import {
@@ -32,16 +32,22 @@ import {
 import { getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
 import { isSupabaseConfigured } from '../utils/supabase.js';
 import { mapUserError } from '../utils/errorMessages.js';
-import DashboardPage from '../features/dashboard/DashboardPage.jsx';
-import EmployeeDashboardPage from '../features/dashboard/EmployeeDashboardPage.jsx';
-import EmployeePage from '../features/employees/EmployeePage.jsx';
-import EmployeeProfile from '../features/employees/EmployeeProfile.jsx';
-import LeaveRequestModal from '../features/employees/LeaveRequestModal.jsx';
-import ApprovalsPage from '../features/approvals/ApprovalsPage.jsx';
 import AbsenPage from '../features/absen/AbsenPage.jsx';
 import { DEVICE_BINDING_ENABLED } from '../features/absen/deviceUtils.js';
 import { OFFICE_LIST } from '../features/absen/shiftConfig.js';
 import LoginPage from '../features/auth/LoginPage.jsx';
+
+// Lazy workspace routes. AbsenPage (/absen QR) and LoginPage stay static in
+// the main chunk so they load without an extra fetch; modals rendered inside
+// the lazy views (e.g. AttendanceRecordModal) ride their parent chunk.
+const DashboardPage = lazy(() => import('../features/dashboard/DashboardPage.jsx'));
+const EmployeeDashboardPage = lazy(
+  () => import('../features/dashboard/EmployeeDashboardPage.jsx')
+);
+const EmployeePage = lazy(() => import('../features/employees/EmployeePage.jsx'));
+const EmployeeProfile = lazy(() => import('../features/employees/EmployeeProfile.jsx'));
+const LeaveRequestModal = lazy(() => import('../features/employees/LeaveRequestModal.jsx'));
+const ApprovalsPage = lazy(() => import('../features/approvals/ApprovalsPage.jsx'));
 
 function toMappedError(err, fallbackMessage) {
   const mapped = new Error(mapUserError(err, fallbackMessage));
@@ -1236,93 +1242,105 @@ export default function App() {
           {isManager ? (
             <>
               {effectiveActivePage === 'dashboard' && (
-                <DashboardPage
-                  employees={employees}
-                  attendanceRecords={attendanceRecords}
-                  requests={requests}
-                  hasDataError={Boolean(dataError)}
-                  onSaveAttendance={handleSaveAttendance}
-                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
-                  onNavigate={setActivePage}
-                />
+                <Suspense fallback={<div className="route-skeleton" role="status" aria-live="polite"><div className="skeleton-card" /><div className="skeleton-card" /></div>}>
+                  <DashboardPage
+                    employees={employees}
+                    attendanceRecords={attendanceRecords}
+                    requests={requests}
+                    hasDataError={Boolean(dataError)}
+                    onSaveAttendance={handleSaveAttendance}
+                    onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
+                    onNavigate={setActivePage}
+                  />
+                </Suspense>
               )}
 
               {effectiveActivePage === 'employees' && (
-                <EmployeePage
-                  employees={employees}
-                  offices={offices}
-                  attendanceRecords={attendanceRecords}
-                  requests={requests}
-                  onSaveEmployee={handleSaveEmployee}
-                  onSaveAttendance={handleSaveAttendance}
-                  onSubmitRequest={handleCreateLeaveRequest}
-                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
-                  onOpenApprovals={() => setActivePage('approvals')}
-                  hasDataError={Boolean(dataError)}
-                />
+                <Suspense fallback={<div className="route-skeleton" role="status" aria-live="polite"><div className="skeleton-card" /><div className="skeleton-card" /></div>}>
+                  <EmployeePage
+                    employees={employees}
+                    offices={offices}
+                    attendanceRecords={attendanceRecords}
+                    requests={requests}
+                    onSaveEmployee={handleSaveEmployee}
+                    onSaveAttendance={handleSaveAttendance}
+                    onSubmitRequest={handleCreateLeaveRequest}
+                    onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
+                    onOpenApprovals={() => setActivePage('approvals')}
+                    hasDataError={Boolean(dataError)}
+                  />
+                </Suspense>
               )}
 
               {effectiveActivePage === 'approvals' && (
-                <ApprovalsPage
-                  requests={requests}
-                  deviceRequests={deviceRequests}
-                  passwordRequests={passwordRequests}
-                  employees={employees}
-                  attendanceRecords={attendanceRecords}
-                  offices={offices}
-                  onDecision={handleApprovalDecision}
-                  onDeviceDecision={handleDeviceRequestDecision}
-                  onPasswordDecision={handlePasswordRequestDecision}
-                  onSaveEmployee={handleSaveEmployee}
-                  onUpdateOfficeLocation={handleUpdateOfficeLocation}
-                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
-                />
+                <Suspense fallback={<div className="route-skeleton" role="status" aria-live="polite"><div className="skeleton-card" /><div className="skeleton-card" /></div>}>
+                  <ApprovalsPage
+                    requests={requests}
+                    deviceRequests={deviceRequests}
+                    passwordRequests={passwordRequests}
+                    employees={employees}
+                    attendanceRecords={attendanceRecords}
+                    offices={offices}
+                    onDecision={handleApprovalDecision}
+                    onDeviceDecision={handleDeviceRequestDecision}
+                    onPasswordDecision={handlePasswordRequestDecision}
+                    onSaveEmployee={handleSaveEmployee}
+                    onUpdateOfficeLocation={handleUpdateOfficeLocation}
+                    onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
+                  />
+                </Suspense>
               )}
             </>
           ) : (
             <>
               {effectiveActivePage === 'dashboard' && (
-                <EmployeeDashboardPage
-                  currentEmployee={currentEmployee}
-                  employees={employees}
-                  attendanceRecords={attendanceRecords}
-                  requests={requests}
-                  hasDataError={Boolean(dataError)}
-                  onSubmitRequest={handleCreateLeaveRequest}
-                  onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
-                />
+                <Suspense fallback={<div className="route-skeleton" role="status" aria-live="polite"><div className="skeleton-card" /><div className="skeleton-card" /></div>}>
+                  <EmployeeDashboardPage
+                    currentEmployee={currentEmployee}
+                    employees={employees}
+                    attendanceRecords={attendanceRecords}
+                    requests={requests}
+                    hasDataError={Boolean(dataError)}
+                    onSubmitRequest={handleCreateLeaveRequest}
+                    onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
+                  />
+                </Suspense>
               )}
 
               {effectiveActivePage === 'my-profile' &&
                 (currentEmployee ? (
                   <>
-                    <EmployeeProfile
-                      employee={currentEmployee}
-                      attendanceRecords={attendanceRecords}
-                      requests={requests}
-                      isSelfView
-                      userId={session?.user?.id || null}
-                      userEmail={session?.user?.email || currentEmployee.email || ''}
-                      passwordRequests={passwordRequests.filter(
-                        (item) => item.employeeId === currentEmployee.id
-                      )}
-                      onRequestPasswordChange={handleCreatePasswordChangeRequest}
-                      onChangeOwnPassword={handleChangeOwnPassword}
-                      onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
-                      onOpenRequestModal={() => setIsMyLeaveModalOpen(true)}
-                    />
-                    {isMyLeaveModalOpen && (
-                      <LeaveRequestModal
-                        key={currentEmployee.id}
-                        isOpen={isMyLeaveModalOpen}
-                        onClose={() => setIsMyLeaveModalOpen(false)}
-                        employees={[currentEmployee]}
-                        defaultEmployeeId={currentEmployee.id}
-                        onSubmitRequest={async (payload) => {
-                          await handleCreateLeaveRequest(payload);
-                          setIsMyLeaveModalOpen(false);
-                        }}
+                    <Suspense fallback={<div className="route-skeleton" role="status" aria-live="polite"><div className="skeleton-card" /><div className="skeleton-card" /></div>}>
+                      <EmployeeProfile
+                        employee={currentEmployee}
+                        attendanceRecords={attendanceRecords}
+                        requests={requests}
+                        isSelfView
+                        userId={session?.user?.id || null}
+                        userEmail={session?.user?.email || currentEmployee.email || ''}
+                        passwordRequests={passwordRequests.filter(
+                          (item) => item.employeeId === currentEmployee.id
+                        )}
+                        onRequestPasswordChange={handleCreatePasswordChangeRequest}
+                        onChangeOwnPassword={handleChangeOwnPassword}
+                        onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
+                        onOpenRequestModal={() => setIsMyLeaveModalOpen(true)}
                       />
+                    </Suspense>
+                    {isMyLeaveModalOpen && (
+                      <Suspense fallback={<div className="route-skeleton" role="status" aria-live="polite"><div className="skeleton-card" /><div className="skeleton-card" /></div>}>
+                        <LeaveRequestModal
+                          key={currentEmployee.id}
+                          isOpen={isMyLeaveModalOpen}
+                          onClose={() => setIsMyLeaveModalOpen(false)}
+                          employees={[currentEmployee]}
+                          defaultEmployeeId={currentEmployee.id}
+                          onSubmitRequest={async (payload) => {
+                            await handleCreateLeaveRequest(payload);
+                            setIsMyLeaveModalOpen(false);
+                          }}
+                        />
+                      </Suspense>
                     )}
                   </>
                 ) : (

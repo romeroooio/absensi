@@ -50,7 +50,8 @@ button:focus-visible,
 a:focus-visible,
 input:focus-visible,
 select:focus-visible,
-textarea:focus-visible {
+textarea:focus-visible,
+[tabindex]:focus-visible {
   outline: 2px solid var(--accent-brick);
   outline-offset: 2px;
 }
@@ -413,6 +414,34 @@ p {
   padding: 0 12px;
   font-size: 12px;
   border-radius: var(--radius-sm);
+}
+
+/* Standalone compact copy-link button (usable without .btn) */
+.btn-copy-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.btn-copy-link:hover:not(:disabled) {
+  background: var(--bg-subtle);
+}
+
+@media (pointer: coarse) {
+  .btn-copy-link {
+    min-height: 44px;
+  }
 }
 
 /* Cards & Panels */
@@ -3035,6 +3064,15 @@ html:has(.absen-shell) {
   font-variant-numeric: tabular-nums;
 }
 
+.absen-live-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .absen-meta-date svg,
 .absen-meta-clock svg {
   flex-shrink: 0;
@@ -3216,6 +3254,20 @@ html:has(.absen-shell) {
   font-variant-numeric: tabular-nums;
 }
 
+.absen-countdown-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--status-pending-bg);
+  border: 1px solid var(--status-pending-border);
+  color: var(--status-pending-text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .absen-success-banner {
   display: flex;
   align-items: flex-start;
@@ -3282,12 +3334,6 @@ html:has(.absen-shell) {
   flex-direction: column;
   align-items: flex-start;
   gap: 10px;
-}
-
-.absen-footer-note {
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--text-muted);
 }
 
 /* Geofencing GPS Banner (/absen) & Pengaturan Lokasi Kantor (Persetujuan HR) */
@@ -3358,6 +3404,21 @@ html:has(.absen-shell) {
   border-radius: var(--radius-md);
   background: var(--bg-shell);
   border: 1px solid var(--border-subtle);
+}
+
+.office-geo-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius-md);
+  background: var(--status-pending-bg);
+  border: 1px solid var(--status-pending-border);
+  color: var(--status-pending-text);
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .office-geo-list {
@@ -3658,11 +3719,6 @@ html:has(.absen-shell) {
     align-items: stretch;
   }
 
-  .absen-footer-note {
-    font-size: 12px;
-    line-height: 1.55;
-  }
-
   .absen-dashboard-btn {
     width: 100%;
     min-height: 44px;
@@ -3827,6 +3883,36 @@ html:has(.absen-shell) {
   background: var(--bg-shell);
 }
 
+/* Route-level skeleton (lazy route fallback) */
+.route-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  min-height: 40vh;
+}
+
+.skeleton-card {
+  display: block;
+  height: 120px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background-color: var(--bg-surface);
+  background-image: linear-gradient(100deg, var(--bg-subtle) 40%, #fff 50%, var(--bg-subtle) 60%);
+  background-size: 200% 100%;
+  animation: route-shimmer 1.4s infinite;
+}
+
+@keyframes route-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+
+  to {
+    background-position: -200% 0;
+  }
+}
+
 /* Shimmer Button State */
 @keyframes btnShimmer {
   0% {
@@ -3926,6 +4012,7 @@ html:has(.absen-shell) {
   .matrix-empty-art,
   .matrix-table th.is-today .matrix-day-num,
   .skeleton-bar,
+  .skeleton-card,
   .btn--loading::after,
   .modal-backdrop,
   .modal-dialog,
@@ -3977,5 +4064,28 @@ html:has(.absen-shell) {
     min-height: 44px;
     align-items: center;
     padding-block: 6px;
+  }
+}
+
+@media print {
+  .topbar,
+  .toast,
+  .offline-banner,
+  .inapp-browser-banner,
+  .page-header-actions,
+  .absen-footer,
+  .modal-backdrop {
+    display: none !important;
+  }
+
+  html,
+  body {
+    background: #fff;
+  }
+
+  .panel,
+  .kpi-card,
+  .absen-card {
+    box-shadow: none;
   }
 }

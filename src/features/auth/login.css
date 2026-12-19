@@ -156,7 +156,8 @@
 
 .login-field input:focus,
 .login-field input:focus-visible {
-  outline: none;
+  outline: 2px solid var(--login-accent);
+  outline-offset: 2px;
   background: #fffdfa;
   border-color: rgba(118, 57, 54, 0.72);
   box-shadow: 0 0 0 3px rgba(118, 57, 54, 0.12);

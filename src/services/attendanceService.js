@@ -234,7 +234,7 @@ export function getEmployeeDayStatus(
   dateIso,
   requests,
   attendanceRecords = [],
-  checkTime = '09:00',
+  _checkTime = '09:00',
   todayIso = getTodayIso()
 ) {
   const dateObj = parseIsoDate(dateIso);
