@@ -9,7 +9,7 @@ import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 
-const EMPLOYEE_COLUMN_WIDTH = 220;
+const EMPLOYEE_COLUMN_WIDTH = 256;
 const DAY_COLUMN_WIDTH = 104;
 
 function CalendarDateIcon({ bounceKey, todayDayNum }) {
@@ -292,7 +292,8 @@ export default function AttendanceMatrix({
     const stickyWidth = stickyCol ? stickyCol.offsetWidth : EMPLOYEE_COLUMN_WIDTH;
     const visibleDateWidth = Math.max(wrapper.clientWidth - stickyWidth, DAY_COLUMN_WIDTH);
     const todayColStart = todayIdx * DAY_COLUMN_WIDTH;
-    const targetLeft = todayColStart - (visibleDateWidth - DAY_COLUMN_WIDTH) / 2;
+    const rawTargetLeft = todayColStart - (visibleDateWidth - DAY_COLUMN_WIDTH) / 2;
+    const targetLeft = Math.round(rawTargetLeft / DAY_COLUMN_WIDTH) * DAY_COLUMN_WIDTH;
     const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
     const clampedLeft = Math.min(Math.max(0, targetLeft), maxScroll);
     const prefersReducedMotion =
@@ -545,8 +546,12 @@ export default function AttendanceMatrix({
                         <DefaultAvatar />
                       </div>
                       <div className="matrix-mobile-emp-text">
-                        <span className="matrix-emp-name">{emp.name}</span>
-                        <span className="matrix-emp-meta">{emp.division}</span>
+                        <span className="matrix-emp-name" title={emp.name}>
+                          {emp.name}
+                        </span>
+                        <span className="matrix-emp-meta" title={emp.division}>
+                          {emp.division}
+                        </span>
                       </div>
                     </div>
                     <div className="matrix-mobile-status-slot">
@@ -581,6 +586,12 @@ export default function AttendanceMatrix({
               width: `${EMPLOYEE_COLUMN_WIDTH + days.length * DAY_COLUMN_WIDTH}px`,
             }}
           >
+            <colgroup>
+              <col style={{ width: `${EMPLOYEE_COLUMN_WIDTH}px` }} />
+              {days.map((day) => (
+                <col key={day.iso} style={{ width: `${DAY_COLUMN_WIDTH}px` }} />
+              ))}
+            </colgroup>
             <thead>
               <tr>
                 <th className="col-employee">Karyawan</th>
@@ -610,9 +621,13 @@ export default function AttendanceMatrix({
                       <div className="avatar-circle" aria-hidden="true">
                         <DefaultAvatar />
                       </div>
-                      <div>
-                        <span className="matrix-emp-name">{emp.name}</span>
-                        <span className="matrix-emp-meta">{emp.division}</span>
+                      <div className="matrix-emp-info">
+                        <span className="matrix-emp-name" title={emp.name}>
+                          {emp.name}
+                        </span>
+                        <span className="matrix-emp-meta" title={emp.division}>
+                          {emp.division}
+                        </span>
                       </div>
                     </div>
                   </td>
