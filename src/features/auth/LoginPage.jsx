@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { mapUserError } from '../../utils/errorMessages.js';
 import './login.css';
 
 const WEEKDAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -60,34 +61,22 @@ function EyeIcon({ hidden = false }) {
 
 function CalendarIllustration() {
   const [today, setToday] = useState(() => new Date());
-  const [viewDate, setViewDate] = useState(
-    () => new Date(today.getFullYear(), today.getMonth(), 1)
-  );
-  const [selectedDate, setSelectedDate] = useState(
-    () => new Date(today.getFullYear(), today.getMonth(), today.getDate())
-  );
-  const hasManualSelectionRef = useRef(false);
 
   useEffect(() => {
     const timer = setInterval(() => {
       const now = new Date();
-      setToday((prev) => {
-        if (
-          prev.getFullYear() === now.getFullYear() &&
-          prev.getMonth() === now.getMonth() &&
-          prev.getDate() === now.getDate()
-        ) {
-          return prev;
-        }
-        if (!hasManualSelectionRef.current) {
-          setViewDate(new Date(now.getFullYear(), now.getMonth(), 1));
-          setSelectedDate(new Date(now.getFullYear(), now.getMonth(), now.getDate()));
-        }
-        return now;
-      });
+      setToday((prev) =>
+        prev.getFullYear() === now.getFullYear() &&
+        prev.getMonth() === now.getMonth() &&
+        prev.getDate() === now.getDate()
+          ? prev
+          : now
+      );
     }, 30000);
     return () => clearInterval(timer);
   }, []);
+
+  const viewDate = new Date(today.getFullYear(), today.getMonth(), 1);
 
   const year = viewDate.getFullYear();
   const month = viewDate.getMonth();
@@ -105,54 +94,23 @@ function CalendarIllustration() {
     a.getMonth() === b.getMonth() &&
     a.getDate() === b.getDate();
 
-  const changeMonth = (step) => {
-    const nextMonth = new Date(year, month + step, 1);
-    setViewDate(nextMonth);
-    const isCurrentMonth =
-      nextMonth.getFullYear() === today.getFullYear() &&
-      nextMonth.getMonth() === today.getMonth();
-    if (isCurrentMonth) {
-      hasManualSelectionRef.current = false;
-      setSelectedDate(new Date(today.getFullYear(), today.getMonth(), today.getDate()));
-    } else {
-      hasManualSelectionRef.current = true;
-      setSelectedDate(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), 1));
-    }
-  };
-
-  const selectDay = (day) => {
-    const picked = new Date(year, month, day);
-    hasManualSelectionRef.current = !isSameDay(picked, today);
-    setSelectedDate(picked);
-  };
-
   return (
-    <div className="calendar-card" role="group" aria-label="Kalender absensi">
+    <div className="calendar-card" aria-hidden="true">
       <div className="calendar-card__header">
         <div>
-          <p className="calendar-card__kicker">Pilih tanggal</p>
-          <h2 className="calendar-card__month" aria-live="polite">
+          <p className="calendar-card__kicker">Kalender</p>
+          <h2 className="calendar-card__month">
             {MONTH_FORMATTER.format(viewDate)} {year}
           </h2>
         </div>
 
         <div className="calendar-card__nav">
-          <button
-            type="button"
-            className="calendar-card__nav-button"
-            onClick={() => changeMonth(-1)}
-            aria-label="Bulan sebelumnya"
-          >
+          <span className="calendar-card__nav-button">
             <ChevronIcon direction="left" />
-          </button>
-          <button
-            type="button"
-            className="calendar-card__nav-button"
-            onClick={() => changeMonth(1)}
-            aria-label="Bulan berikutnya"
-          >
+          </span>
+          <span className="calendar-card__nav-button">
             <ChevronIcon direction="right" />
-          </button>
+          </span>
         </div>
       </div>
 
@@ -175,26 +133,21 @@ function CalendarIllustration() {
           }
 
           const date = new Date(year, month, day);
-          const isSelected = isSameDay(date, selectedDate);
           const isToday = isSameDay(date, today);
 
           return (
-            <button
+            <span
               key={day}
-              type="button"
               className={[
                 'calendar-card__day',
-                isSelected ? 'is-selected' : '',
+                isToday ? 'is-selected' : '',
                 isToday ? 'is-today' : '',
               ]
                 .filter(Boolean)
                 .join(' ')}
-              onClick={() => selectDay(day)}
-              aria-label={FULL_DATE_FORMATTER.format(date)}
-              aria-pressed={isSelected}
             >
               {day}
-            </button>
+            </span>
           );
         })}
       </div>
@@ -202,12 +155,8 @@ function CalendarIllustration() {
       <div className="calendar-card__footer">
         <span className="calendar-card__dot" aria-hidden="true" />
         <div>
-          <span className="calendar-card__footer-label">
-            {isSameDay(selectedDate, today) ? 'Hari ini' : 'Tanggal dipilih'}
-          </span>
-          <p className="calendar-card__footer-date" aria-live="polite">
-            {FULL_DATE_FORMATTER.format(selectedDate)}
-          </p>
+          <span className="calendar-card__footer-label">Hari ini</span>
+          <p className="calendar-card__footer-date">{FULL_DATE_FORMATTER.format(today)}</p>
         </div>
       </div>
     </div>
@@ -232,6 +181,8 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
     if (isSubmitting) return;
     onLogin?.({ email: email.trim(), password });
   };
+
+  const displayErrorMessage = errorMessage ? mapUserError(errorMessage, errorMessage) : '';
 
   return (
     <main className="login-page">
@@ -272,6 +223,10 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                   id="login-email"
                   name="email"
                   type="email"
+                  inputMode="email"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
                   autoComplete="email"
                   placeholder="nama@perusahaan.com"
                   value={email}
@@ -287,6 +242,9 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                     id="login-password"
                     name="password"
                     type={showPassword ? 'text' : 'password'}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                     autoComplete="current-password"
                     placeholder="Masukkan password"
                     value={password}
@@ -307,9 +265,9 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                 </div>
               </div>
 
-              {errorMessage && (
+              {displayErrorMessage && (
                 <div className="login-error" role="alert">
-                  {errorMessage}
+                  {displayErrorMessage}
                 </div>
               )}
 
