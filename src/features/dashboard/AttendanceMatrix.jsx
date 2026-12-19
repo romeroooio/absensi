@@ -8,6 +8,7 @@ import {
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
+import { getRecordAnomalyDetails } from '../../utils/anomalyUtils.js';
 
 const EMPLOYEE_COLUMN_WIDTH = 256;
 const DAY_COLUMN_WIDTH = 104;
@@ -172,6 +173,21 @@ function StatusDoodleIcon({ code }) {
   }
 }
 
+function AnomalyFlagIndicator({ anomaly }) {
+  if (!anomaly) return null;
+  const label = `Perlu tinjauan: ${anomaly.label}`;
+  return (
+    <span
+      className={`anomaly-flag-dot anomaly-flag-dot--${anomaly.severity}`}
+      role="img"
+      aria-label={label}
+      title={label}
+    >
+      <span aria-hidden="true">●</span>
+    </span>
+  );
+}
+
 function EmptyMatrixIllustration() {
   return (
     <div className="matrix-empty-art" aria-hidden="true">
@@ -244,6 +260,9 @@ export default function AttendanceMatrix({
   periodStartDate,
   onShiftPeriod,
   onResetPeriod,
+  // Badge anomaly hanya untuk dashboard Manajer/HR; default mati agar tidak
+  // pernah terekspos di dashboard karyawan.
+  showAnomalyIndicators = false,
 }) {
   const days = getRecapPeriodDays(periodStartDate);
   const firstDay = days[0];
@@ -263,6 +282,26 @@ export default function AttendanceMatrix({
     days.some((day) => day.iso === todayIso) ? todayIso : days[0].iso
   );
   const todayDayNum = Number(todayIso?.slice(-2)) || '';
+
+  const recordByEmployeeDate = new Map(
+    (attendanceRecords || []).map((record) => [`${record.employeeId}|${record.date}`, record])
+  );
+
+  // Indikator Fase 1 hanya untuk severity high/medium; info (mis. Tanpa GPS)
+  // sengaja tidak ditandai di sel agar matriks tetap tenang.
+  const getCellAnomaly = (employeeId, iso) => {
+    if (!showAnomalyIndicators) return null;
+    const record = recordByEmployeeDate.get(`${employeeId}|${iso}`);
+    if (!record) return null;
+    const details = getRecordAnomalyDetails(record, todayIso);
+    const severity = details.some((detail) => detail.severity === 'high')
+      ? 'high'
+      : details.some((detail) => detail.severity === 'medium')
+        ? 'medium'
+        : null;
+    if (!severity) return null;
+    return { severity, label: details.map((detail) => detail.label).join(', ') };
+  };
 
   function scrollMobileStripToIso(targetIso, smooth = true) {
     const strip = mobileStripRef.current;
@@ -542,6 +581,7 @@ export default function AttendanceMatrix({
             <div className="matrix-mobile-list">
               {mobileEmployeeRows.map(({ emp, status }) => {
                 const isQuietEmpty = status.code === 'not-yet' && status.label !== 'Belum';
+                const anomaly = getCellAnomaly(emp.id, activeMobileIso);
                 return (
                   <div key={emp.id} className="matrix-mobile-row">
                     <div className="matrix-mobile-emp">
@@ -569,6 +609,7 @@ export default function AttendanceMatrix({
                       ) : (
                         <StatusBadge status={status.code} text={status.label} />
                       )}
+                      <AnomalyFlagIndicator anomaly={anomaly} />
                     </div>
                   </div>
                 );
@@ -645,6 +686,7 @@ export default function AttendanceMatrix({
                       todayIso
                     );
                     const isQuietEmpty = status.code === 'not-yet' && status.label !== 'Belum';
+                    const anomaly = getCellAnomaly(emp.id, day.iso);
                     const cellTintClass =
                       !isQuietEmpty && status.code !== 'not-yet'
                         ? `matrix-td--${status.code}`
@@ -670,6 +712,7 @@ export default function AttendanceMatrix({
                           >
                             <StatusDoodleIcon code={status.code} />
                             <span>{status.label}</span>
+                            <AnomalyFlagIndicator anomaly={anomaly} />
                           </span>
                         )}
                       </td>

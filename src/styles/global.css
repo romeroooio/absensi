@@ -956,6 +956,210 @@ p {
   font-weight: 500;
 }
 
+/* Anti-Fraud Fase 1: panel tinjauan HR + indikator sel matriks (flag-only). */
+.anomaly-panel {
+  margin-bottom: 16px;
+  border-left: 4px solid var(--status-pending-border);
+}
+
+.anomaly-panel-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.anomaly-panel-head h2 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.anomaly-panel-note {
+  margin-top: 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.anomaly-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.anomaly-filter-pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  touch-action: manipulation;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-smooth),
+    background-color var(--dur-fast) var(--ease-smooth),
+    color var(--dur-fast) var(--ease-smooth);
+}
+
+.anomaly-filter-pill:hover {
+  border-color: var(--status-pending-border);
+  background: var(--status-pending-bg);
+}
+
+.anomaly-filter-pill.is-active {
+  border-color: var(--status-pending-text);
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+  font-weight: 700;
+}
+
+.anomaly-filter-pill:focus-visible,
+.anomaly-audit-toggle:focus-visible {
+  outline: 2px solid var(--accent-brick);
+  outline-offset: 2px;
+}
+
+.anomaly-list,
+.anomaly-audit-list {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.anomaly-item {
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--status-off-border);
+  border-radius: var(--radius-md);
+  background: var(--bg-hover);
+  padding: 12px 14px;
+  min-width: 0;
+}
+
+.anomaly-item:has(.anomaly-severity--high) {
+  border-left-color: var(--status-absent-text);
+}
+
+.anomaly-item:has(.anomaly-severity--medium) {
+  border-left-color: var(--status-late-text);
+}
+
+.anomaly-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.anomaly-item-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+
+.anomaly-severity {
+  flex-shrink: 0;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--status-off-border);
+  background: var(--status-off-bg);
+  color: var(--status-off-text);
+  padding: 3px 9px;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.anomaly-severity--high {
+  border-color: var(--status-absent-border);
+  background: var(--status-absent-bg);
+  color: var(--status-absent-text);
+}
+
+.anomaly-severity--medium {
+  border-color: var(--status-late-border);
+  background: var(--status-late-bg);
+  color: var(--status-late-text);
+}
+
+.anomaly-item-meta {
+  margin-top: 3px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.anomaly-detail p {
+  margin: 7px 0 0;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.anomaly-detail .anomaly-guidance {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.anomaly-empty {
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  font-size: 13.5px;
+}
+
+.anomaly-audit {
+  margin-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 12px;
+}
+
+.anomaly-audit-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.anomaly-audit-item strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.anomaly-audit-item span {
+  color: var(--text-secondary);
+}
+
+.anomaly-flag-dot {
+  display: inline-flex;
+  flex-shrink: 0;
+  font-size: 8px;
+  line-height: 1;
+}
+
+.anomaly-flag-dot--high {
+  color: var(--status-absent-text);
+}
+
+.anomaly-flag-dot--medium {
+  color: var(--status-late-text);
+}
+
+.matrix-mobile-status-slot {
+  gap: 6px;
+}
+
 .matrix-table td.matrix-td--present {
   background: var(--status-present-bg);
   color: var(--status-present-text);
