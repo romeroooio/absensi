@@ -90,6 +90,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 ├── supabase/
 │   ├── schema.sql                   # Skema lengkap idempoten (tabel, RLS, RPC, seed, realtime)
 │   ├── migrations/                  # Skrip migrasi inkremental bertanggal (YYYYMMDD_*.sql)
+│   ├── config.toml                  # verify_jwt kedua Edge Function (true)
 │   └── functions/
 │       ├── create-employee-account/ # Edge Function Supabase untuk buat akun karyawan baru
 │       └── change-own-password/     # Edge Function izin ganti password (sekali pakai, 24 jam)
@@ -168,6 +169,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 9. Migrasi `20261224_late_grace_30_minutes.sql` menambahkan toleransi keterlambatan check-in QR selama 30 menit (`<= 30` menit = `Hadir`, `> 30–60` menit = `Terlambat`, `> 60` menit = terkunci/tutup).
 10. Migrasi `20261225_checkin_open_10_minutes_before.sql` mengubah waktu buka jendela check-in QR menjadi 10 menit sebelum jam mulai shift (`CHECKIN_OPEN_BEFORE_MINUTES = 10`).
 11. Migrasi `20261226_temporarily_disable_device_binding.sql` menonaktifkan sementara validasi & penguncian Device Binding (Keamanan Lapis 2) pada RPC `public.register_first_trusted_device` dan `public.submit_qr_attendance` tanpa menghapus tabel/kolom/riwayat, sembari menjaga seluruh validasi geofence GPS (bila dikonfigurasi), akurasi GPS, jendela shift, toleransi terlambat, batas check-out, `OFFICE_MISMATCH`, dan waktu server WITA.
+12. Migrasi `20261227_data_integrity_hardening.sql` menambahkan trigger anti-overlap cuti/izin + cek overlap di `decide_leave_request`, unique partial index satu pengajuan `Menunggu` per karyawan pada `password_change_requests` & `device_change_requests` (duplikat lama ditutup aman, baris terbaru dipertahankan), serta guard `submit_qr_attendance` menolak menimpa record manual HR (`NON_ATTENDANCE_RECORD_EXISTS` / `MANUAL_RECORD_EXISTS`) — tanpa mengubah fail-open geofence, jendela shift, maupun Device Binding nonaktif. `supabase/config.toml` menyatakan `verify_jwt = true` untuk kedua Edge Function.
 
 ---
 

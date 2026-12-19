@@ -62,6 +62,16 @@ function CountdownPill({ text }) {
   );
 }
 
+function attendanceActionErrorMessage(err, fallback, action = 'check-in') {
+  if (err?.code === 'NON_ATTENDANCE_RECORD_EXISTS') {
+    return `Absensi hari ini sudah dicatat HR sebagai izin/sakit/cuti/tidak hadir, sehingga ${action} QR tidak dapat dilakukan. Hubungi Manajer/HR bila ini keliru.`;
+  }
+  if (err?.code === 'MANUAL_RECORD_EXISTS') {
+    return `Absensi hari ini sudah dicatat manual oleh HR, sehingga tidak dapat ditimpa ${action} QR. Hubungi Manajer/HR bila perlu perubahan.`;
+  }
+  return mapUserError(err, fallback);
+}
+
 function AlertTriangleIcon() {
   return (
     <svg
@@ -589,7 +599,7 @@ export default function AbsenPage({
       });
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
-      setActionError(mapUserError(err, 'Gagal mencatat check-in.'));
+      setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-in.'));
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
@@ -659,7 +669,7 @@ export default function AbsenPage({
       });
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
-      setActionError(mapUserError(err, 'Gagal mencatat check-out.'));
+      setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-out.', 'check-out'));
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);

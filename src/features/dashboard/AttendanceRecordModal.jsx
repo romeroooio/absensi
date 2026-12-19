@@ -42,7 +42,7 @@ export default function AttendanceRecordModal({
   const existingSourceLabel =
     existingRecord?.source === 'manual'
       ? 'Catatan manual HR'
-      : existingRecord?.source === 'qr'
+      : existingRecord?.source === 'qr' || existingRecord?.source === 'qr-absen'
         ? 'Scan QR kantor'
         : existingRecord?.source || '-';
 
@@ -80,7 +80,7 @@ export default function AttendanceRecordModal({
         employeeId,
         employeeName: selectedEmp?.name || '',
         date,
-        time: time || '',
+        time: requiresTime ? time || '' : '',
         status,
         note: note.trim(),
       });
@@ -158,19 +158,21 @@ export default function AttendanceRecordModal({
                 {errors.date && <div className="field-error">{errors.date}</div>}
               </div>
 
-              <div className="form-field">
-                <label htmlFor="att-time">Waktu {requiresTime ? '*' : '(Opsional)'}</label>
-                <input
-                  id="att-time"
-                  type="time"
-                  value={time}
-                  onChange={(e) => {
-                    setTime(e.target.value);
-                    setErrors((prev) => ({ ...prev, time: undefined }));
-                  }}
-                />
-                {errors.time && <div className="field-error">{errors.time}</div>}
-              </div>
+              {requiresTime && (
+                <div className="form-field">
+                  <label htmlFor="att-time">Waktu *</label>
+                  <input
+                    id="att-time"
+                    type="time"
+                    value={time}
+                    onChange={(e) => {
+                      setTime(e.target.value);
+                      setErrors((prev) => ({ ...prev, time: undefined }));
+                    }}
+                  />
+                  {errors.time && <div className="field-error">{errors.time}</div>}
+                </div>
+              )}
             </div>
 
             <div className="form-field">
