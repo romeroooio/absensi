@@ -130,6 +130,16 @@ export function formatTimeHHMM(dateObj = new Date()) {
   return `${h}:${m}`;
 }
 
+export function formatCountdownDuration(totalMinutes) {
+  const mins = Math.max(0, Math.round(Number(totalMinutes) || 0));
+  if (mins <= 0) return '';
+  const hours = Math.floor(mins / 60);
+  const remainder = mins % 60;
+  if (hours > 0 && remainder > 0) return `${hours} jam ${remainder} menit`;
+  if (hours > 0) return `${hours} jam`;
+  return `${remainder} menit`;
+}
+
 function formatMinutesHHMM(totalMinutes) {
   const clamped = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMinutes)));
   const h = String(Math.floor(clamped / 60)).padStart(2, '0');

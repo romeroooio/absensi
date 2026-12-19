@@ -29,6 +29,7 @@ import {
 } from './deviceUtils.js';
 import { mapUserError } from '../../utils/errorMessages.js';
 import {
+  formatCountdownDuration,
   formatTimeHHMM,
   getCheckInAvailability,
   getCheckoutAvailability,
@@ -60,6 +61,14 @@ function CountdownPill({ text }) {
       {text}
     </span>
   );
+}
+
+function getGeoLockedButtonLabel(geoState) {
+  if (geoState?.status === 'checking') return 'Memeriksa lokasi GPS...';
+  if (geoState?.status === 'idle') return 'Periksa lokasi GPS terlebih dahulu';
+  if (geoState?.reason === 'accuracy_too_low') return 'Akurasi GPS terlalu rendah';
+  if (geoState?.status === 'outside') return 'Di luar radius kantor';
+  return 'Lokasi GPS belum tersedia';
 }
 
 function attendanceActionErrorMessage(err, fallback, action = 'check-in') {
@@ -283,8 +292,14 @@ export default function AbsenPage({
           recordedOfficeName.trim().toLowerCase() !== office.name.trim().toLowerCase()))
   );
 
+  const officeId = office?.id || null;
+  const officeRadiusMeters = Number(office?.radiusMeters) || null;
+  const sessionUserId = session?.user?.id || null;
+  const currentEmployeeId = currentEmployee?.id || null;
+  const todayCheckOutTime = todayRecord?.checkOutTime || null;
+
   useEffect(() => {
-    if (!office || isLoading || !session || !currentEmployee?.id) {
+    if (!officeId || isLoading || !sessionUserId || !currentEmployeeId) {
       setDeviceState({
         status: 'idle',
         trustedDeviceLabel: '',
@@ -339,10 +354,10 @@ export default function AbsenPage({
       active = false;
     };
   }, [
-    office?.id,
+    officeId,
     isLoading,
-    session?.user?.id,
-    currentEmployee?.id,
+    sessionUserId,
+    currentEmployeeId,
     deviceId,
     deviceLabel,
     onVerifyDevice,
@@ -404,13 +419,13 @@ export default function AbsenPage({
     if (
       !isGeofenceRequired ||
       isLoading ||
-      !session ||
-      !currentEmployee ||
+      !sessionUserId ||
+      !currentEmployeeId ||
       deviceState.status === 'idle' ||
       deviceState.status === 'checking' ||
       isDeviceBlocked ||
       isDifferentOfficeToday ||
-      (todayRecord && todayRecord.checkOutTime)
+      Boolean(todayCheckOutTime)
     ) {
       return undefined;
     }
@@ -430,7 +445,7 @@ export default function AbsenPage({
           status: 'error',
           coords: null,
           distanceMeters: null,
-          radiusMeters: Number(office.radiusMeters) || null,
+          radiusMeters: officeRadiusMeters,
           accuracyMeters: null,
           message: getPermissionDeniedMessage(),
           reason: null,
@@ -445,7 +460,7 @@ export default function AbsenPage({
         status: 'idle',
         coords: null,
         distanceMeters: null,
-        radiusMeters: Number(office.radiusMeters) || null,
+        radiusMeters: officeRadiusMeters,
         accuracyMeters: null,
         message:
           'Izin lokasi belum diberikan. Tekan tombol di bawah untuk memeriksa lokasi GPS perangkat Anda.',
@@ -460,12 +475,13 @@ export default function AbsenPage({
   }, [
     isGeofenceRequired,
     isLoading,
-    session,
-    currentEmployee?.id,
+    sessionUserId,
+    currentEmployeeId,
     deviceState.status,
     isDeviceBlocked,
     isDifferentOfficeToday,
-    todayRecord?.checkOutTime,
+    todayCheckOutTime,
+    officeRadiusMeters,
     checkOfficeLocation,
     geoResumeNonce,
   ]);
@@ -485,7 +501,7 @@ export default function AbsenPage({
       });
       setGeoResumeNonce((prev) => prev + 1);
 
-      if (session && onRetryLoad) {
+      if (sessionUserId && onRetryLoad) {
         const nowMs = Date.now();
         if (nowMs - lastResumeRetryRef.current >= 5000) {
           lastResumeRetryRef.current = nowMs;
@@ -496,14 +512,17 @@ export default function AbsenPage({
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') handleResume();
     };
+    const handlePageShow = (event) => {
+      if (event?.persisted) handleResume();
+    };
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pageshow', handleResume);
+    window.addEventListener('pageshow', handlePageShow);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pageshow', handleResume);
+      window.removeEventListener('pageshow', handlePageShow);
     };
-  }, [session?.user?.id, onRetryLoad]);
+  }, [sessionUserId, onRetryLoad]);
 
   const handleLoginSubmit = async (event) => {
     event.preventDefault();
@@ -1025,7 +1044,7 @@ export default function AbsenPage({
         </strong>
         <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
           Akun <strong>{session?.user?.email}</strong> ({userProfile?.role || 'tanpa profil'})
-          belum dihubungkan ke data karyawan di <code>public.user_profiles</code>. Hubungi
+          belum dihubungkan ke data karyawan di sistem. Hubungi
           Manajer/HR untuk menghubungkan profil karyawan Anda.
         </p>
       </div>
@@ -1064,8 +1083,7 @@ export default function AbsenPage({
           </p>
           <button
             type="button"
-            className="btn btn-primary absen-geo-refresh-btn"
-            style={{ marginTop: '10px' }}
+            className="btn btn-primary absen-geo-action-btn"
             onClick={checkOfficeLocation}
             disabled={submittingAction}
           >
@@ -1168,16 +1186,19 @@ export default function AbsenPage({
 
       if (tooEarlyItems.length === shiftAvailabilities.length && nextOpenTime) {
         officeClosedBanner = {
-          title: 'Waktu Check-in Belum Dibuka',
-          message: `Belum ada shift yang membuka check-in saat ini. Check-in paling awal dibuka pukul ${nextOpenTime}.`,
+          tone: 'waiting',
+          title: 'Check-in Belum Dibuka',
+          message: 'Shift paling awal belum memasuki jam check-in.',
         };
       } else if (tooEarlyItems.length > 0 && nextOpenTime) {
         officeClosedBanner = {
+          tone: 'waiting',
           title: 'Di Luar Jam Check-in',
-          message: `Tidak ada shift yang sedang membuka check-in saat ini. Shift berikutnya dibuka pukul ${nextOpenTime}.`,
+          message: 'Shift yang berjalan sudah tutup. Shift berikutnya segera dibuka.',
         };
       } else {
         officeClosedBanner = {
+          tone: 'closed',
           title: 'Batas Waktu Check-in Sudah Tutup',
           message: `Semua shift di ${office.name} sudah melewati batas waktu check-in hari ini (maksimal 1 jam setelah jam mulai). Hubungi Manajer/HR bila perlu pencatatan manual.`,
         };
@@ -1186,7 +1207,7 @@ export default function AbsenPage({
 
     return (
       <form className="absen-form" onSubmit={handleSubmitCheckIn} noValidate>
-        <div className="absen-summary-box" style={{ marginBottom: '14px' }}>
+        <div className="absen-summary-box absen-summary-box--compact">
           <div className="absen-summary-row">
             <span>Nama Karyawan</span>
             <strong>{currentEmployee.name}</strong>
@@ -1222,16 +1243,23 @@ export default function AbsenPage({
               );
             })}
           </select>
-          <p className="absen-checkout-status" style={{ marginTop: '6px' }}>
-            Keterangan: &ldquo;Belum buka&rdquo; berarti jadwal check-in shift itu belum dimulai;
-            &ldquo;Tutup&rdquo; berarti batas waktu check-in shift itu sudah lewat.
+          <p className="absen-field-hint">
+            Pilih shift kerja Anda. Label &ldquo;Belum buka&rdquo; atau &ldquo;Tutup&rdquo; menandakan di luar jam check-in.
           </p>
           {errors.shiftCode && <div className="field-error">{errors.shiftCode}</div>}
         </div>
 
         {checkInAvailability ? (
           isCheckInClosed ? (
-            <div className="absen-error-banner" style={{ marginBottom: '12px' }} role="alert">
+            <div
+              className={
+                checkInAvailability.reason === 'too_early'
+                  ? 'absen-warning-banner'
+                  : 'absen-error-banner'
+              }
+              style={{ marginBottom: '12px' }}
+              role="alert"
+            >
               <ClockIcon />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h2>
@@ -1242,7 +1270,7 @@ export default function AbsenPage({
                 <p>{checkInAvailability.message}</p>
                 {selectedCountdownMinutes > 0 && (
                   <CountdownPill
-                    text={`Dibuka dalam ${selectedCountdownMinutes} menit (pukul ${formatDisplayTime(checkInAvailability.openTime)} WITA)`}
+                    text={`Dibuka dalam ${formatCountdownDuration(selectedCountdownMinutes)} · ${formatDisplayTime(checkInAvailability.openTime)} WITA`}
                   />
                 )}
               </div>
@@ -1259,14 +1287,22 @@ export default function AbsenPage({
           )
         ) : (
           officeClosedBanner && (
-            <div className="absen-error-banner" style={{ marginBottom: '12px' }} role="alert">
+            <div
+              className={
+                officeClosedBanner.tone === 'waiting'
+                  ? 'absen-warning-banner'
+                  : 'absen-error-banner'
+              }
+              style={{ marginBottom: '12px' }}
+              role="alert"
+            >
               <ClockIcon />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <h2>{officeClosedBanner.title}</h2>
                 <p>{officeClosedBanner.message}</p>
                 {officeClosedCountdownMinutes > 0 && officeClosedOpenTime && (
                   <CountdownPill
-                    text={`Dibuka dalam ${officeClosedCountdownMinutes} menit (pukul ${formatDisplayTime(officeClosedOpenTime)} WITA)`}
+                    text={`Dibuka dalam ${formatCountdownDuration(officeClosedCountdownMinutes)} · ${formatDisplayTime(officeClosedOpenTime)} WITA`}
                   />
                 )}
               </div>
@@ -1297,9 +1333,7 @@ export default function AbsenPage({
               : isWindowLocked
                 ? 'Check-in (Terkunci)'
                 : isGeofenceRequired && geoState.status !== 'inside'
-                  ? geoState.reason === 'accuracy_too_low'
-                    ? 'Periksa lokasi GPS dulu'
-                    : 'Lokasi di luar radius / akurasi rendah'
+                  ? getGeoLockedButtonLabel(geoState)
                   : 'Check-in'}
         </button>
       </form>
@@ -1386,9 +1420,7 @@ export default function AbsenPage({
               : !availability.canCheckout
                 ? 'Check-out (Belum Dibuka)'
                 : isGeofenceRequired && geoState.status !== 'inside'
-                  ? geoState.reason === 'accuracy_too_low'
-                    ? 'Periksa lokasi GPS dulu'
-                    : 'Lokasi di luar radius / akurasi rendah'
+                  ? getGeoLockedButtonLabel(geoState)
                   : 'Check-out Sekarang'}
           </button>
 
@@ -1397,7 +1429,7 @@ export default function AbsenPage({
           </p>
           {checkoutCountdownMinutes > 0 && (
             <CountdownPill
-              text={`Check-out terbuka dalam ${checkoutCountdownMinutes} menit (pukul ${formatDisplayTime(availability.unlockTime)} WITA)`}
+              text={`Terbuka dalam ${formatCountdownDuration(checkoutCountdownMinutes)} · ${formatDisplayTime(availability.unlockTime)} WITA`}
             />
           )}
         </div>

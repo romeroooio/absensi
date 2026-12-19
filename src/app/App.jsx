@@ -284,6 +284,7 @@ export default function App() {
               startDate: todayIso,
               endDate: todayIso,
               employeeId: empId,
+              includeTelemetry: false,
               onTruncated: () => setAttendanceTruncated(true),
             })
           : Promise.resolve([]),
@@ -341,6 +342,7 @@ export default function App() {
                 startDate: currentRange.startIso,
                 endDate: currentRange.endIso,
                 employeeId: scopedEmployeeId,
+                includeTelemetry: !isEmployee,
                 onTruncated: () => setAttendanceTruncated(true),
               })
             : Promise.resolve([]),
@@ -382,28 +384,32 @@ export default function App() {
     []
   );
 
+  const resumeSessionUserId = session?.user?.id || null;
+
   useEffect(() => {
-    if (!session || standaloneRoute === 'absen') return undefined;
-    const sessionUserId = session.user?.id || null;
+    if (!resumeSessionUserId || standaloneRoute === 'absen') return undefined;
     const refreshIfVisible = () => {
       if (!userProfileRef.current) return;
       const now = Date.now();
       if (now - lastResumeRefreshRef.current < 30000) return;
       lastResumeRefreshRef.current = now;
-      loadWorkspaceData(userProfileRef.current, sessionUserId);
+      loadWorkspaceData(userProfileRef.current, resumeSessionUserId);
     };
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') refreshIfVisible();
     };
+    const handlePageShow = (event) => {
+      if (event?.persisted) refreshIfVisible();
+    };
     document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('pageshow', refreshIfVisible);
+    window.addEventListener('pageshow', handlePageShow);
     window.addEventListener('online', refreshIfVisible);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('pageshow', refreshIfVisible);
+      window.removeEventListener('pageshow', handlePageShow);
       window.removeEventListener('online', refreshIfVisible);
     };
-  }, [session?.user?.id, standaloneRoute, loadWorkspaceData]);
+  }, [resumeSessionUserId, standaloneRoute, loadWorkspaceData]);
 
   const ensureAttendancePeriodLoaded = useCallback(async (periodStartIso) => {
     if (!periodStartIso) return attendanceRecordsRef.current;
@@ -428,6 +434,7 @@ export default function App() {
       startDate: startIso,
       endDate: endIso,
       employeeId: scopedEmployeeId,
+      includeTelemetry: profile.role === 'manager',
       onTruncated: () => setAttendanceTruncated(true),
     })
       .then((rows) => {
@@ -579,6 +586,7 @@ export default function App() {
             startDate: currentRange.startIso,
             endDate: currentRange.endIso,
             employeeId: profile?.role === 'employee' ? profile.employeeId : undefined,
+            includeTelemetry: profile?.role === 'manager',
             onTruncated: () => setAttendanceTruncated(true),
           }).then((rows) => {
             const scopedRows = scopeEmployeeRows(profile, rows, 'employeeId');
@@ -1280,7 +1288,6 @@ export default function App() {
                     hasDataError={Boolean(dataError)}
                     onSaveAttendance={handleSaveAttendance}
                     onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
-                    onNavigate={setActivePage}
                   />
                 </Suspense>
               )}

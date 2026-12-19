@@ -62,6 +62,12 @@ function hasCheckOut(record) {
   return Boolean(record?.checkOutTime || record?.check_out_time);
 }
 
+const NON_ATTENDANCE_STATUSES = new Set(['Izin', 'Sakit', 'Cuti', 'Tidak Hadir']);
+
+function isQrAttendanceRecord(record) {
+  return record?.source === 'qr-absen' || record?.source === 'qr';
+}
+
 export function getRecordAnomalyCodes(record, todayIso = '') {
   if (!record) return [];
 
@@ -73,6 +79,8 @@ export function getRecordAnomalyCodes(record, todayIso = '') {
     todayIso &&
     dateIso &&
     dateIso < todayIso &&
+    isQrAttendanceRecord(record) &&
+    !NON_ATTENDANCE_STATUSES.has(record.status) &&
     hasCheckIn(record) &&
     !hasCheckOut(record)
   ) {

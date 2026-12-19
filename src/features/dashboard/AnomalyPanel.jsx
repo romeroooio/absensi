@@ -64,23 +64,28 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
   const [auditLogs, setAuditLogs] = useState(null);
   const [auditLoading, setAuditLoading] = useState(false);
 
-  if (summary.totalFlagged === 0) return null;
+  const hasFindings = summary.totalFlagged > 0;
 
   const filteredItems =
     activeFilter === 'all'
       ? summary.items
       : summary.items.filter((item) => item.codes.includes(activeFilter));
 
+  const handleRefreshAudit = async () => {
+    if (auditLoading) return;
+    setAuditLoading(true);
+    try {
+      setAuditLogs(await fetchAttendanceAuditLogs({ limit: 50 }));
+    } catch {
+      setAuditLogs([]);
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
   const handleToggleAudit = async () => {
     if (!auditOpen && auditLogs === null && !auditLoading) {
-      setAuditLoading(true);
-      try {
-        setAuditLogs(await fetchAttendanceAuditLogs({ limit: 50 }));
-      } catch {
-        setAuditLogs([]);
-      } finally {
-        setAuditLoading(false);
-      }
+      await handleRefreshAudit();
     }
     setAuditOpen((prev) => !prev);
   };
@@ -92,14 +97,21 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
     'Karyawan';
 
   return (
-    <section className="panel anomaly-panel" aria-labelledby="anomaly-panel-title">
+    <section
+      className={hasFindings ? 'panel anomaly-panel' : 'panel anomaly-panel anomaly-panel--clean'}
+      aria-labelledby="anomaly-panel-title"
+    >
       <div className="anomaly-panel-head">
         <div>
           <h2 id="anomaly-panel-title">
-            {summary.totalFlagged} Perlu Tinjauan Keamanan
+            {hasFindings
+              ? `${summary.totalFlagged} Perlu Tinjauan Keamanan`
+              : 'Tidak Ada Temuan Keamanan'}
           </h2>
           <p className="anomaly-panel-note">
-            Temuan ini hanya penanda untuk ditinjau HR dan tidak memblokir absensi karyawan.
+            {hasFindings
+              ? 'Temuan ini hanya penanda untuk ditinjau HR dan tidak memblokir absensi karyawan.'
+              : 'Tidak ada catatan absensi yang memerlukan tinjauan keamanan pada periode ini.'}
           </p>
         </div>
         <button
@@ -114,71 +126,88 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
         </button>
       </div>
 
-      <div className="anomaly-filters" role="group" aria-label="Saring temuan keamanan">
-        {FILTERS.map((filter) => {
-          const count =
-            filter.code === 'all' ? summary.totalFlagged : (summary.countsByFlag[filter.code] || 0);
-          const isActive = activeFilter === filter.code;
-          return (
-            <button
-              key={filter.code}
-              type="button"
-              className={`anomaly-filter-pill${isActive ? ' is-active' : ''}`}
-              aria-pressed={isActive}
-              onClick={() => setActiveFilter(filter.code)}
-            >
-              {filter.label} · {count}
-            </button>
-          );
-        })}
-      </div>
+      {hasFindings && (
+        <>
+          <div className="anomaly-filters" role="group" aria-label="Saring temuan keamanan">
+            {FILTERS.map((filter) => {
+              const count =
+                filter.code === 'all' ? summary.totalFlagged : (summary.countsByFlag[filter.code] || 0);
+              const isActive = activeFilter === filter.code;
+              return (
+                <button
+                  key={filter.code}
+                  type="button"
+                  className={`anomaly-filter-pill${isActive ? ' is-active' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => setActiveFilter(filter.code)}
+                >
+                  {filter.label} · {count}
+                </button>
+              );
+            })}
+          </div>
 
-      {filteredItems.length === 0 ? (
-        <p className="anomaly-empty">Tidak ada temuan pada saringan ini.</p>
-      ) : (
-        <ul className="anomaly-list">
-          {filteredItems.map((item) => {
-            const employeeName =
-              item.employeeName ||
-              employeesById.get(item.employeeId)?.name ||
-              'Karyawan';
-            const metaParts = [
-              formatDateId(item.date),
-              item.officeName,
-              telemetryLine(item),
-            ].filter(Boolean);
+          {filteredItems.length === 0 ? (
+            <p className="anomaly-empty">Tidak ada temuan pada saringan ini.</p>
+          ) : (
+            <ul className="anomaly-list">
+              {filteredItems.map((item) => {
+                const employeeName =
+                  item.employeeName ||
+                  employeesById.get(item.employeeId)?.name ||
+                  'Karyawan';
+                const metaParts = [
+                  formatDateId(item.date),
+                  item.officeName,
+                  telemetryLine(item),
+                ].filter(Boolean);
 
-            return (
-              <li key={item.recordId || `${item.employeeId}-${item.date}`} className="anomaly-item">
-                <div className="anomaly-item-head">
-                  <strong className="anomaly-item-name" title={employeeName}>
-                    {employeeName}
-                  </strong>
-                  {item.severity && (
-                    <span className={`anomaly-severity anomaly-severity--${item.severity}`}>
-                      {SEVERITY_LABELS[item.severity]}
-                    </span>
-                  )}
-                </div>
-                {metaParts.length > 0 && (
-                  <p className="anomaly-item-meta tabular-nums">{metaParts.join(' · ')}</p>
-                )}
-                {item.anomalies.map((anomaly) => (
-                  <div key={anomaly.code} className="anomaly-detail">
-                    <p>
-                      <strong>{anomaly.label}</strong> — {anomaly.description}
-                    </p>
-                    <p className="anomaly-guidance">{anomaly.guidance}</p>
-                  </div>
-                ))}
-              </li>
-            );
-          })}
-        </ul>
+                return (
+                  <li key={item.recordId || `${item.employeeId}-${item.date}`} className="anomaly-item">
+                    <div className="anomaly-item-head">
+                      <strong className="anomaly-item-name" title={employeeName}>
+                        {employeeName}
+                      </strong>
+                      {item.severity && (
+                        <span className={`anomaly-severity anomaly-severity--${item.severity}`}>
+                          {SEVERITY_LABELS[item.severity]}
+                        </span>
+                      )}
+                    </div>
+                    {metaParts.length > 0 && (
+                      <p className="anomaly-item-meta tabular-nums">{metaParts.join(' · ')}</p>
+                    )}
+                    {item.anomalies.map((anomaly) => (
+                      <div key={anomaly.code} className="anomaly-detail">
+                        <p>
+                          <strong>{anomaly.label}</strong> — {anomaly.description}
+                        </p>
+                        <p className="anomaly-guidance">{anomaly.guidance}</p>
+                      </div>
+                    ))}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </>
       )}
 
       {auditOpen && (
         <div id="anomaly-audit-panel" className="anomaly-audit">
+          {!auditLoading && (
+            <div className="anomaly-audit-head">
+              <strong style={{ fontSize: '13px' }}>Riwayat Edit Manual HR</strong>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleRefreshAudit}
+                disabled={auditLoading}
+              >
+                Muat ulang
+              </button>
+            </div>
+          )}
           {auditLoading ? (
             <p role="status" aria-live="polite">
               Memuat riwayat edit…

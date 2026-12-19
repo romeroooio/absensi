@@ -459,13 +459,13 @@ export async function fetchAttendanceRecords({
   endDate,
   employeeId,
   onTruncated,
+  includeTelemetry = true,
 } = {}) {
   const client = assertClient();
   const rows = [];
   let lastBatchLength = 0;
-  // Degradasi graceful pra-migrasi 20261228: bila kolom telemetri belum ada,
-  // ulangi query dengan kolom lama (record lama tetap tampil, flag default []).
-  let useLegacyColumns = false;
+  // Degradasi graceful pra-migrasi 20261228 atau saat pemanggil tidak memerlukan telemetri (karyawan/absen).
+  let useLegacyColumns = !includeTelemetry;
 
   const buildPageQuery = (from, to) => {
     let query = client

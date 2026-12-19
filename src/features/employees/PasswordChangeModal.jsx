@@ -81,10 +81,17 @@ export default function PasswordChangeModal({
     }
   };
 
+  const hasUnsavedChanges =
+    !submitting &&
+    (isChangeMode
+      ? Boolean(currentPassword || newPassword || confirmPassword)
+      : reason.trim() !== '');
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={submitting ? () => {} : onClose}
+      hasUnsavedChanges={hasUnsavedChanges}
       title={isChangeMode ? 'Atur Password Baru' : 'Ajukan Izin Ganti Password'}
       subtitle={
         isChangeMode

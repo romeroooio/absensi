@@ -313,8 +313,7 @@ begin
 end;
 $$;
 
-revoke all on function public.prevent_overlapping_leave_request() from public, anon;
-grant execute on function public.prevent_overlapping_leave_request() to authenticated;
+revoke all on function public.prevent_overlapping_leave_request() from public, anon, authenticated;
 
 drop trigger if exists trg_leave_requests_no_overlap on public.leave_requests;
 create trigger trg_leave_requests_no_overlap

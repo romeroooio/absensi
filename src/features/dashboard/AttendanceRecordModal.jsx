@@ -91,10 +91,14 @@ export default function AttendanceRecordModal({
     }
   };
 
+  const hasUnsavedChanges =
+    !isSubmitting && (note.trim() !== '' || confirmOverwrite || status !== 'Hadir');
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
+      hasUnsavedChanges={hasUnsavedChanges}
       title="Catat Absensi"
       subtitle="Pilih karyawan, tanggal, waktu, dan status absensi untuk disimpan."
       footer={

@@ -85,6 +85,14 @@ describe('getRecordAnomalyCodes', () => {
     const past = makeRecord({ date: '2026-12-19', checkOutTime: null, checkInTime: '08:00' });
     expect(getRecordAnomalyCodes(past, TODAY)).toEqual(['MISSING_CHECKOUT']);
 
+    const pastLegacyQr = makeRecord({
+      source: 'qr',
+      date: '2026-12-19',
+      checkOutTime: null,
+      checkInTime: '08:00',
+    });
+    expect(getRecordAnomalyCodes(pastLegacyQr, TODAY)).toEqual(['MISSING_CHECKOUT']);
+
     const today = makeRecord({ date: TODAY, checkOutTime: null, checkInTime: '08:00' });
     expect(getRecordAnomalyCodes(today, TODAY)).toEqual([]);
 
@@ -96,6 +104,30 @@ describe('getRecordAnomalyCodes', () => {
 
     const checkedOut = makeRecord({ date: '2026-12-19', checkOutTime: '16:00' });
     expect(getRecordAnomalyCodes(checkedOut, TODAY)).toEqual([]);
+  });
+
+  it('does not derive MISSING_CHECKOUT for manual HR records or non-attendance statuses', () => {
+    for (const status of ['Hadir', 'Terlambat']) {
+      const manualRecord = makeRecord({
+        source: 'manual',
+        status,
+        date: '2026-12-19',
+        checkInTime: '08:00',
+        checkOutTime: null,
+      });
+      expect(getRecordAnomalyCodes(manualRecord, TODAY)).toEqual([]);
+    }
+
+    for (const status of ['Izin', 'Sakit', 'Cuti', 'Tidak Hadir']) {
+      const nonAttendance = makeRecord({
+        source: 'qr-absen',
+        status,
+        date: '2026-12-19',
+        checkInTime: '08:00',
+        checkOutTime: null,
+      });
+      expect(getRecordAnomalyCodes(nonAttendance, TODAY)).toEqual([]);
+    }
   });
 
   it('does not derive MISSING_CHECKOUT without a reference today', () => {

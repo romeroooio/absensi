@@ -58,10 +58,16 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
     }
   };
 
+  const hasUnsavedChanges =
+    !isSubmitting &&
+    request.status === 'Menunggu' &&
+    note.trim() !== String(request?.decisionNote || '').trim();
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
+      hasUnsavedChanges={hasUnsavedChanges}
       title={
         isDeviceRequest
           ? 'Tinjau Izin Perangkat Baru'

@@ -12,14 +12,14 @@ export default function LeaveRequestModal({
 }) {
   const initialEmployee =
     employees.find((emp) => emp.id === defaultEmployeeId) || employees[0];
-  const todayIso = getTodayIso();
+  const [initialTodayIso] = useState(() => getTodayIso());
 
   const [employeeId, setEmployeeId] = useState(initialEmployee?.id || '');
   const [employeeName, setEmployeeName] = useState(initialEmployee?.name || '');
   const [division, setDivision] = useState(initialEmployee?.division || '');
   const [type, setType] = useState('Cuti');
-  const [startDate, setStartDate] = useState(todayIso);
-  const [endDate, setEndDate] = useState(todayIso);
+  const [startDate, setStartDate] = useState(initialTodayIso);
+  const [endDate, setEndDate] = useState(initialTodayIso);
   const [reason, setReason] = useState('');
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
@@ -78,10 +78,18 @@ export default function LeaveRequestModal({
     }
   };
 
+  const hasUnsavedChanges =
+    !isSubmitting &&
+    (reason.trim() !== '' ||
+      type !== 'Cuti' ||
+      startDate !== initialTodayIso ||
+      endDate !== initialTodayIso);
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={isSubmitting ? () => {} : onClose}
+      hasUnsavedChanges={hasUnsavedChanges}
       title="Ajukan Cuti / Izin Sakit"
       subtitle="Data diri terisi otomatis jika tersedia dari profil. Periksa sebelum mengirim."
       footer={

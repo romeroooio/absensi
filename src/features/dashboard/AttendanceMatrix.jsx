@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatFullDateId,
   formatShortDateId,
@@ -264,7 +264,7 @@ export default function AttendanceMatrix({
   // pernah terekspos di dashboard karyawan.
   showAnomalyIndicators = false,
 }) {
-  const days = getRecapPeriodDays(periodStartDate);
+  const days = useMemo(() => getRecapPeriodDays(periodStartDate), [periodStartDate]);
   const firstDay = days[0];
   const lastDay = days[days.length - 1];
   const startYear = firstDay.iso.slice(0, 4);
@@ -363,7 +363,7 @@ export default function AttendanceMatrix({
     if (wrapperRef.current) wrapperRef.current.scrollLeft = 0;
     const stripRafId = requestAnimationFrame(() => scrollMobileStripToIso(nextMobileIso, false));
     return () => cancelAnimationFrame(stripRafId);
-  }, [periodStartDate, todayIso]);
+  }, [days, todayIso]);
 
   function handleShiftPeriod(delta) {
     pendingScrollToTodayRef.current = false;

@@ -4,6 +4,7 @@ import {
   CHECKIN_CLOSE_AFTER_MINUTES,
   LATE_GRACE_MINUTES,
   CHECKOUT_EARLY_TOLERANCE_MINUTES,
+  formatCountdownDuration,
   getShiftsForOffice,
   getCheckInAvailability,
   getCheckoutAvailability,
@@ -68,5 +69,24 @@ describe('getCheckoutAvailability for tanah-lot-1 pagi', () => {
     const result = getCheckoutAvailability('pagi', new Date('2026-12-19T07:40:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckout).toBe(true);
     expect(result.reason).toBe('ready');
+  });
+});
+
+describe('formatCountdownDuration', () => {
+  it('formats minutes into hours and minutes in Indonesian', () => {
+    expect(formatCountdownDuration(375)).toBe('6 jam 15 menit');
+    expect(formatCountdownDuration(61)).toBe('1 jam 1 menit');
+    expect(formatCountdownDuration(120)).toBe('2 jam');
+    expect(formatCountdownDuration(60)).toBe('1 jam');
+    expect(formatCountdownDuration(45)).toBe('45 menit');
+    expect(formatCountdownDuration(1)).toBe('1 menit');
+  });
+
+  it('returns empty string for zero, negative, or invalid values', () => {
+    expect(formatCountdownDuration(0)).toBe('');
+    expect(formatCountdownDuration(-10)).toBe('');
+    expect(formatCountdownDuration(null)).toBe('');
+    expect(formatCountdownDuration(undefined)).toBe('');
+    expect(formatCountdownDuration(Number.NaN)).toBe('');
   });
 });

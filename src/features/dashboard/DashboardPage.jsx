@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   formatFullDateId,
   formatIsoDate,
   getEmployeeDayStatus,
+  getRecapPeriodRange,
   getRecapPeriodStartIso,
   getTodayIso,
   parseIsoDate,
@@ -81,6 +82,14 @@ export default function DashboardPage({
   );
 
   const pendingRequestsCount = requests.filter((r) => r.status === 'Menunggu').length;
+  const periodRange = useMemo(() => getRecapPeriodRange(periodStartDate), [periodStartDate]);
+  const periodAttendanceRecords = useMemo(
+    () =>
+      attendanceRecords.filter(
+        (rec) => rec.date >= periodRange.startIso && rec.date <= periodRange.endIso
+      ),
+    [attendanceRecords, periodRange.startIso, periodRange.endIso]
+  );
 
   return (
     <>
@@ -153,7 +162,7 @@ export default function DashboardPage({
         </article>
       </section>
 
-      <AnomalyPanel records={attendanceRecords} employees={employees} todayIso={todayIso} />
+      <AnomalyPanel records={periodAttendanceRecords} employees={employees} todayIso={todayIso} />
 
       {isPeriodLoading && (
         <p className="absen-skeleton-caption" role="status" aria-live="polite">
