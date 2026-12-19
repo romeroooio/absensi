@@ -72,6 +72,7 @@ p {
 .app-shell {
   max-width: 1480px;
   min-height: 100vh;
+  min-height: 100svh;
   margin: 0 auto;
   padding: 16px 24px 24px;
   display: grid;
@@ -118,7 +119,7 @@ p {
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-card);
   min-height: 68px;
-  padding: 10px 18px;
+  padding: max(10px, env(safe-area-inset-top)) 18px 10px;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1290,6 +1291,13 @@ p {
   outline-offset: -2px;
 }
 
+/* Approvals table wrapper (Track C adds this class); desktop unchanged,
+   mobile card collapse lives in the <=768px block further below. */
+.approvals-table-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
 .data-table {
   width: 100%;
   border-collapse: collapse;
@@ -1784,7 +1792,9 @@ p {
   inset: 0;
   z-index: 50;
   background: rgba(15, 23, 42, 0.45);
+  -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
+  overscroll-behavior: none;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1795,7 +1805,10 @@ p {
 .modal-dialog {
   width: min(540px, 100%);
   max-height: 90vh;
+  max-height: 90dvh;
+  max-height: min(90dvh, var(--modal-vvh, 100dvh));
   overflow-y: auto;
+  overscroll-behavior: contain;
   scroll-behavior: smooth;
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
@@ -1840,6 +1853,30 @@ p {
 
 .modal-body {
   min-width: 0;
+  overscroll-behavior: contain;
+}
+
+/* Inline discard confirmation (Modal hasUnsavedChanges) */
+.modal-unsaved-confirm {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--status-pending-border);
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+}
+
+.modal-unsaved-confirm p {
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.modal-unsaved-confirm__actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
 }
 
 /* Shared Modal & Detail Card Utilities */
@@ -2056,12 +2093,13 @@ p {
   gap: 10px;
   margin-top: 20px;
   padding-top: 14px;
+  padding-bottom: env(safe-area-inset-bottom);
   border-top: 1px solid var(--border-subtle);
 }
 
 .toast {
   position: fixed;
-  bottom: 24px;
+  bottom: max(24px, env(safe-area-inset-bottom));
   right: 24px;
   z-index: 60;
   background: #18202c;
@@ -2075,6 +2113,53 @@ p {
   align-items: center;
   gap: 8px;
   animation: toastSlideIn 210ms var(--ease-smooth);
+}
+
+.toast--error {
+  background: var(--status-absent-bg);
+  border: 1px solid var(--status-absent-border);
+  color: var(--status-absent-text);
+}
+
+/* Offline / connectivity notice (in-flow, non-blocking top bar) */
+.offline-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: max(10px, env(safe-area-inset-top)) 16px 10px;
+  background: var(--status-pending-bg);
+  border-bottom: 1px solid var(--status-pending-border);
+  color: var(--status-pending-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.offline-banner svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+
+/* In-app WebView notice for /absen (e.g. Instagram / WhatsApp browser) */
+.inapp-browser-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--status-pending-border);
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.inapp-browser-banner svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 
 .empty-state {
@@ -2111,7 +2196,7 @@ p {
     top: 0;
     z-index: 45;
     margin: -10px -10px 0;
-    padding: 10px 14px;
+    padding: max(10px, env(safe-area-inset-top)) 14px 10px;
     border-radius: 0 0 18px 18px;
     border-top: none;
     border-left: none;
@@ -2189,8 +2274,10 @@ p {
     width: 100%;
     height: 100%;
     height: 100dvh;
+    height: var(--modal-vvh, 100dvh);
     max-height: 100vh;
     max-height: 100dvh;
+    max-height: var(--modal-vvh, 100dvh);
     border-radius: 0;
     padding: 0;
     overflow: hidden;
@@ -2236,7 +2323,7 @@ p {
   .toast {
     left: 12px;
     right: 12px;
-    bottom: 16px;
+    bottom: max(16px, env(safe-area-inset-bottom));
   }
 }
 
@@ -2691,6 +2778,87 @@ p {
   }
 }
 
+@media (max-width: 768px) {
+  /* Approvals: card-like rows instead of forced horizontal scroll.
+     Supports .approvals-table-wrap on the .table-scroll element itself,
+     around it, or around it with an inner .table-scroll. */
+  .approvals-table-wrap,
+  .approvals-table-wrap.table-scroll,
+  .approvals-table-wrap .table-scroll {
+    overflow-x: visible;
+  }
+
+  .approvals-table-wrap .data-table {
+    min-width: 0;
+    width: 100%;
+    table-layout: auto;
+  }
+
+  .approvals-table-wrap .data-table thead {
+    display: none;
+  }
+
+  .approvals-table-wrap .data-table tbody,
+  .approvals-table-wrap .data-table tr,
+  .approvals-table-wrap .data-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .approvals-table-wrap .data-table tbody tr {
+    margin-bottom: 10px;
+    padding: 4px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-md);
+    background: var(--bg-surface);
+  }
+
+  .approvals-table-wrap .data-table td {
+    min-width: 0;
+    padding: 9px 0;
+    border-bottom: 1px solid var(--border-subtle);
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .approvals-table-wrap .data-table td:last-child {
+    border-bottom: none;
+  }
+
+  .approvals-table-wrap .data-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .approvals-table-wrap .data-table td.empty-state {
+    border-bottom: none;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .approvals-table-wrap .data-table td .btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .approvals-table-wrap .emp-cell,
+  .approvals-table-wrap .emp-cell > div:last-child {
+    min-width: 0;
+  }
+
+  .approvals-table-wrap .emp-cell strong,
+  .approvals-table-wrap .emp-cell span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+
 @media (max-width: 560px) {
   .kpi-grid {
     grid-template-columns: 1fr;
@@ -2785,7 +2953,7 @@ html:has(.absen-shell) {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px 16px;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
 }
 
 .absen-card {
@@ -3776,5 +3944,38 @@ html:has(.absen-shell) {
   .calendar-day:not(.calendar-day--empty):active,
   .matrix-mobile-chip:active {
     transform: none;
+  }
+}
+
+/* Touch coarse pointers (IOS-05): 16px anti-zoom inputs + 44px tap targets.
+   In addition to the <=768px rules above; placed last so it also wins
+   over the <=560px calendar sizing. Login inputs live in login.css. */
+@media (pointer: coarse) {
+  .form-field input,
+  .form-field select,
+  .form-field textarea,
+  .search-box input,
+  .select-control {
+    font-size: 16px;
+  }
+
+  .btn,
+  .btn-sm,
+  .tab-btn,
+  .kind-tab,
+  .select-control,
+  .search-box input {
+    min-height: 44px;
+  }
+
+  .calendar-day,
+  .calendar-card__day {
+    min-height: 44px;
+  }
+
+  .checkbox-row {
+    min-height: 44px;
+    align-items: center;
+    padding-block: 6px;
   }
 }
