@@ -38,5 +38,5 @@ Dokumen ini menjelaskan perbedaan akses, tampilan, dan pengamanan server antara 
 - **Validasi Server-Side Atomik (`public.submit_qr_attendance`):**
   - Memverifikasi **GPS Geofencing *fail-closed*** (kantor wajib memiliki `latitude`, `longitude`, dan `radius_meters`; akurasi GPS wajib `<= 150 m`).
   - Memverifikasi **Device Binding** (1 perangkat hanya terikat ke 1 akun; perangkat baru/konflik diblokir hingga disetujui HR).
-  - Memverifikasi jadwal shift kantor & jendela waktu server WITA (`Asia/Makassar`): Check-in dibuka 1 jam sebelum mulai shift dan terkunci 1 jam setelah mulai shift; Check-out dibuka 20 menit sebelum selesai shift.
+  - Memverifikasi jadwal shift kantor & jendela waktu server WITA (`Asia/Makassar`): Check-in dibuka 10 menit sebelum mulai shift, toleransi terlambat 30 menit, dan terkunci 1 jam setelah mulai shift; Check-out dibuka 20 menit sebelum selesai shift.
   - Menentukan status otomatis `'Hadir'` atau `'Terlambat'` berdasarkan jam mulai shift.

@@ -686,7 +686,7 @@ begin
 
     v_start_min := extract(hour from v_shift.start_time)::integer * 60
       + extract(minute from v_shift.start_time)::integer;
-    v_open_min := greatest(0, v_start_min - 60);
+    v_open_min := greatest(0, v_start_min - 10);
     v_close_min := least(1439, v_start_min + 60);
     v_open_time := to_char(make_time(v_open_min / 60, v_open_min % 60, 0), 'HH24:MI');
     v_close_time := to_char(make_time(v_close_min / 60, v_close_min % 60, 0), 'HH24:MI');

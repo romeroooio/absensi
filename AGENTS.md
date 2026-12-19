@@ -119,8 +119,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 > **Penting:** `getShiftsForOffice(officeId, dbShifts)` di `src/features/absen/shiftConfig.js` selalu memprioritaskan data `public.office_shifts` dari Supabase bila tersedia. Jika menambah/mengubah shift di kode, **wajib** memperbarui `supabase/schema.sql` dan menambahkan skrip migrasi di `supabase/migrations/` agar Supabase ikut sinkron.
 
 ### B. Aturan Jendela Check-in & Check-out (`shiftConfig.js` & `AbsenPage.jsx`)
-- **Check-in (`CHECKIN_OPEN_BEFORE_MINUTES = 60`, `CHECKIN_CLOSE_AFTER_MINUTES = 60`):**
-  - Dibuka **1 jam sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift, berlaku seragam untuk semua shift (Pagi, Mid, Sore, Pagi & Sore).
+- **Check-in (`CHECKIN_OPEN_BEFORE_MINUTES = 10`, `LATE_GRACE_MINUTES = 30`, `CHECKIN_CLOSE_AFTER_MINUTES = 60`):**
+  - Dibuka **10 menit sebelum** jam mulai shift dan ditutup **1 jam setelah** jam mulai shift, berlaku seragam untuk semua shift (Pagi, Mid, Sore, Pagi & Sore).
   - Selama belum memilih shift atau jika semua shift kantor tutup (`allShiftsClosed`) atau shift terpilih di luar jam (`isCheckInClosed`), tombol submit berwarna abu-abu terkunci (`.absen-submit-btn--locked`) dan dinonaktifkan.
   - Opsi pada dropdown shift yang di luar jam ditandai `· Tutup` atau `· Belum buka` (tetap dapat dipilih agar user melihat jam buka/tutupnya).
   - Status Check-in QR ditentukan server: `'Hadir'` sampai **30 menit** setelah jam mulai shift (`LATE_GRACE_MINUTES = 30`), `'Terlambat'` bila lebih dari **30 menit hingga 60 menit** setelah jam mulai shift, dan jendela check-in ditutup/terkunci lewat **60 menit**. Validasi shift, GPS/geofence (aktif bila koordinat & radius kantor sudah dikonfigurasi), akurasi GPS, device binding, dan waktu WITA dilakukan atomik oleh RPC `public.submit_qr_attendance`.
@@ -163,6 +163,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 7. Migrasi `20261222_allow_qr_without_geofence.sql` melonggarkan RPC `public.submit_qr_attendance` agar kantor yang belum diatur koordinat/radius GPS tetap dapat melakukan check-in dan check-out QR, sembari tetap memvalidasi GPS & radius untuk kantor yang sudah dikonfigurasi.
 8. Migrasi `20261223_tanahlot2_sore_shift_11_19.sql` memperbarui jam selesai shift `sore` kantor `tanah-lot-2` menjadi `11:00–19:00` WITA.
 9. Migrasi `20261224_late_grace_30_minutes.sql` menambahkan toleransi keterlambatan check-in QR selama 30 menit (`<= 30` menit = `Hadir`, `> 30–60` menit = `Terlambat`, `> 60` menit = terkunci/tutup).
+10. Migrasi `20261225_checkin_open_10_minutes_before.sql` mengubah waktu buka jendela check-in QR menjadi 10 menit sebelum jam mulai shift (`CHECKIN_OPEN_BEFORE_MINUTES = 10`).
 
 ---
 
