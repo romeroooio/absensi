@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { countDurationDays, formatFullDateId, formatShortDateId } from '../../services/attendanceService.js';
+import { mapUserError } from '../../utils/errorMessages.js';
 
 export default function ApprovalDetailModal({ request, isOpen, onClose, onDecision }) {
   const [note, setNote] = useState(request?.decisionNote || '');
@@ -33,6 +34,8 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
           ? 'Izin ganti password disetujui oleh HR (berlaku 24 jam).'
           : 'Disetujui oleh HR.';
       await onDecision(request.id, 'Disetujui', note.trim() || defaultApproveNote);
+    } catch (err) {
+      setError(mapUserError(err, 'Gagal menyimpan keputusan. Coba lagi.'));
     } finally {
       setSubmittingDecision(null);
     }
@@ -48,6 +51,8 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
     setSubmittingDecision('reject');
     try {
       await onDecision(request.id, 'Ditolak', note.trim());
+    } catch (err) {
+      setError(mapUserError(err, 'Gagal menyimpan keputusan. Coba lagi.'));
     } finally {
       setSubmittingDecision(null);
     }
@@ -88,31 +93,6 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
               {submittingDecision === 'approve' ? 'Menyimpan...' : 'Setujui'}
             </button>
           </>
-        ) : isPasswordRequest ? (
-          <div className="form-row-2">
-            <div className="modal-info-card">
-              <span className="modal-info-label">Tanggal Pengajuan</span>
-              <span className="modal-info-value">{dateRangeText}</span>
-              <div className="modal-info-meta">
-                Password baru diatur sendiri oleh karyawan setelah disetujui (tidak disimpan di database).
-              </div>
-            </div>
-
-            <div className="modal-info-card">
-              <span className="modal-info-label">Masa Berlaku Izin</span>
-              <span className="modal-info-value">
-                {request.status === 'Menunggu'
-                  ? 'Sekali pakai (24 jam setelah disetujui)'
-                  : request.status === 'Ditolak'
-                    ? 'Ditolak oleh HR'
-                    : request.usedAt
-                      ? 'Sudah dipakai karyawan'
-                      : request.expiresAt && Date.parse(request.expiresAt) <= Date.now()
-                        ? 'Kedaluwarsa (lewat 24 jam)'
-                        : 'Aktif (belum dipakai)'}
-              </span>
-            </div>
-          </div>
         ) : (
           <button type="button" className="btn btn-primary" onClick={onClose}>
             Tutup
@@ -227,31 +207,6 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
                 {error}
               </div>
             )}
-          </div>
-        ) : isPasswordRequest ? (
-          <div className="form-row-2">
-            <div className="modal-info-card">
-              <span className="modal-info-label">Tanggal Pengajuan</span>
-              <span className="modal-info-value">{dateRangeText}</span>
-              <div className="modal-info-meta">
-                Password baru diatur sendiri oleh karyawan setelah disetujui (tidak disimpan di database).
-              </div>
-            </div>
-
-            <div className="modal-info-card">
-              <span className="modal-info-label">Masa Berlaku Izin</span>
-              <span className="modal-info-value">
-                {request.status === 'Menunggu'
-                  ? 'Sekali pakai (24 jam setelah disetujui)'
-                  : request.status === 'Ditolak'
-                    ? 'Ditolak oleh HR'
-                    : request.usedAt
-                      ? 'Sudah dipakai karyawan'
-                      : request.expiresAt && Date.parse(request.expiresAt) <= Date.now()
-                        ? 'Kedaluwarsa (lewat 24 jam)'
-                        : 'Aktif (belum dipakai)'}
-              </span>
-            </div>
           </div>
         ) : (
           request.decisionNote && (

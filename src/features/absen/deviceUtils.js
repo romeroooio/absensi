@@ -28,18 +28,54 @@ export function getOrCreateDeviceId() {
   }
 }
 
+/** Mendeteksi nama OS dari user agent (dipakai label perangkat & pesan izin lokasi). */
+export function detectOS(userAgent) {
+  const ua =
+    typeof userAgent === 'string'
+      ? userAgent
+      : typeof navigator !== 'undefined'
+        ? navigator.userAgent || ''
+        : '';
+
+  if (/android/i.test(ua)) return 'Android';
+  if (/iphone/i.test(ua)) return 'iPhone';
+  if (/ipad/i.test(ua)) return 'iPad';
+  if (/windows/i.test(ua)) return 'Windows';
+  if (/mac os x|macintosh/i.test(ua)) return 'macOS';
+  if (/linux/i.test(ua)) return 'Linux';
+  return 'Perangkat';
+}
+
+/** Mendeteksi nama aplikasi in-app browser (WebView) dari user agent, atau null. */
+export function getInAppBrowserName(userAgent) {
+  const ua =
+    typeof userAgent === 'string'
+      ? userAgent
+      : typeof navigator !== 'undefined'
+        ? navigator.userAgent || ''
+        : '';
+  if (!ua) return null;
+
+  if (/whatsapp/i.test(ua)) return 'WhatsApp';
+  if (/\bLINE\//i.test(ua)) return 'LINE';
+  if (/instagram/i.test(ua)) return 'Instagram';
+  if (/FBAN|FBAV|FB_IAB|Facebook/i.test(ua)) return 'Facebook';
+  if (/TikTok|musical_ly/i.test(ua)) return 'TikTok';
+  if (/\bGSA\//i.test(ua)) return 'Google App';
+  return null;
+}
+
+/** True bila halaman dibuka dari in-app browser/WebView aplikasi lain. */
+export function isInAppBrowser(userAgent) {
+  return getInAppBrowserName(userAgent) !== null;
+}
+
 /** Menghasilkan label perangkat ringkas (OS · Browser) untuk ditinjau Manajer/HR. */
 export function getCurrentDeviceLabel() {
   if (typeof navigator === 'undefined') return 'Perangkat Web';
   const ua = navigator.userAgent || '';
 
-  let os = 'Perangkat';
-  if (/android/i.test(ua)) os = 'Android';
-  else if (/iphone/i.test(ua)) os = 'iPhone';
-  else if (/ipad/i.test(ua)) os = 'iPad';
-  else if (/windows/i.test(ua)) os = 'Windows';
-  else if (/mac os x|macintosh/i.test(ua)) os = 'macOS';
-  else if (/linux/i.test(ua)) os = 'Linux';
+  const os = detectOS(ua);
 
   let browser = 'Browser';
   if (/edg\//i.test(ua)) browser = 'Edge';
@@ -48,6 +84,9 @@ export function getCurrentDeviceLabel() {
   else if (/firefox|fxios/i.test(ua)) browser = 'Firefox';
   else if (/crios|chrome/i.test(ua)) browser = 'Chrome';
   else if (/safari/i.test(ua)) browser = 'Safari';
+
+  const inAppName = getInAppBrowserName(ua);
+  if (inAppName) return `${os} · ${browser} · ${inAppName}`;
 
   return `${os} · ${browser}`;
 }

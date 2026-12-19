@@ -8,16 +8,22 @@ import {
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { formatFullDateId, getTodayIso } from '../../services/attendanceService.js';
 import {
+  GPS_FRESHNESS_TTL_MS,
   evaluateOfficeGeofence,
   formatDistanceMeters,
+  getGeolocationPermissionState,
+  getPermissionDeniedMessage,
   hasOfficeGeofence,
-  requestCurrentPosition,
+  requestBestPosition,
 } from './geoUtils.js';
 import {
   DEVICE_BINDING_ENABLED,
+  detectOS,
   getCurrentDeviceLabel,
+  getInAppBrowserName,
   getOrCreateDeviceId,
 } from './deviceUtils.js';
+import { mapUserError } from '../../utils/errorMessages.js';
 import {
   formatTimeHHMM,
   getCheckInAvailability,
@@ -114,6 +120,8 @@ export default function AbsenPage({
   const [now, setNow] = useState(() => new Date());
   const [deviceId] = useState(() => getOrCreateDeviceId());
   const [deviceLabel] = useState(() => getCurrentDeviceLabel());
+  const [deviceOS] = useState(() => detectOS());
+  const [inAppBrowserName] = useState(() => getInAppBrowserName());
   const [deviceState, setDeviceState] = useState({
     status: 'idle',
     trustedDeviceLabel: '',
@@ -139,9 +147,14 @@ export default function AbsenPage({
     accuracyMeters: null,
     message: '',
     reason: null,
+    capturedAt: null,
   });
+  const [geoResumeNonce, setGeoResumeNonce] = useState(0);
+  const displayAuthError = authError ? mapUserError(authError, authError) : '';
   // Guard sinkron agar double-tap/Enter saat GPS dibaca tidak mengirim dua RPC.
   const submittingRef = useRef(false);
+  const inlineLoginSubmittingRef = useRef(false);
+  const lastResumeRetryRef = useRef(0);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -162,6 +175,7 @@ export default function AbsenPage({
         accuracyMeters: null,
         message: '',
         reason: null,
+        capturedAt: null,
       });
       return null;
     }
@@ -173,7 +187,9 @@ export default function AbsenPage({
     }));
 
     try {
-      const coords = await requestCurrentPosition();
+      const coords = await requestBestPosition({
+        isAcceptable: (candidate) => evaluateOfficeGeofence(office, candidate).allowed,
+      });
       const result = evaluateOfficeGeofence(office, coords);
       const nextState = {
         status: result.allowed ? 'inside' : 'outside',
@@ -183,6 +199,7 @@ export default function AbsenPage({
         accuracyMeters: result.accuracyMeters,
         message: result.message,
         reason: result.reason || null,
+        capturedAt: Date.now(),
       };
       setGeoState(nextState);
       return nextState;
@@ -193,8 +210,9 @@ export default function AbsenPage({
         distanceMeters: null,
         radiusMeters: Number(office.radiusMeters) || null,
         accuracyMeters: null,
-        message: err?.message || 'Gagal membaca lokasi GPS.',
+        message: mapUserError(err, err?.message || 'Gagal membaca lokasi GPS.'),
         reason: null,
+        capturedAt: null,
       };
       setGeoState(failState);
       return failState;
@@ -275,7 +293,7 @@ export default function AbsenPage({
           trustedDeviceLabel: '',
           conflictEmployeeId: null,
           conflictEmployeeName: '',
-          errorMessage: err?.message || 'Gagal memverifikasi perangkat Anda.',
+          errorMessage: mapUserError(err, 'Gagal memverifikasi perangkat Anda.'),
         });
       });
 
@@ -312,7 +330,7 @@ export default function AbsenPage({
         trustedDeviceLabel: currentEmployee?.trustedDeviceLabel || '',
         conflictEmployeeId: null,
         conflictEmployeeName: '',
-        errorMessage: verifyErr?.message || '',
+        errorMessage: verifyErr ? mapUserError(verifyErr, 'Gagal memverifikasi perangkat.') : '',
       });
     }
   };
@@ -335,8 +353,7 @@ export default function AbsenPage({
         trustedDeviceLabel: '',
         conflictEmployeeId: null,
         conflictEmployeeName: '',
-        errorMessage:
-          err?.message || 'Gagal memverifikasi perangkat. Periksa koneksi lalu coba lagi.',
+        errorMessage: mapUserError(err, 'Gagal memverifikasi perangkat. Periksa koneksi lalu coba lagi.'),
       });
     }
   };
@@ -357,9 +374,51 @@ export default function AbsenPage({
       isDifferentOfficeToday ||
       (todayRecord && todayRecord.checkOutTime)
     ) {
-      return;
+      return undefined;
     }
-    checkOfficeLocation();
+
+    let active = true;
+    (async () => {
+      const permissionState = await getGeolocationPermissionState();
+      if (!active) return;
+
+      if (permissionState === 'granted') {
+        checkOfficeLocation();
+        return;
+      }
+
+      if (permissionState === 'denied') {
+        setGeoState({
+          status: 'error',
+          coords: null,
+          distanceMeters: null,
+          radiusMeters: Number(office.radiusMeters) || null,
+          accuracyMeters: null,
+          message: getPermissionDeniedMessage(),
+          reason: null,
+          capturedAt: null,
+        });
+        return;
+      }
+
+      // 'prompt'/'unsupported' (termasuk Safari tanpa Permissions API):
+      // jangan panggil GPS otomatis; tampilkan tombol pemeriksaan manual.
+      setGeoState({
+        status: 'idle',
+        coords: null,
+        distanceMeters: null,
+        radiusMeters: Number(office.radiusMeters) || null,
+        accuracyMeters: null,
+        message:
+          'Izin lokasi belum diberikan. Tekan tombol di bawah untuk memeriksa lokasi GPS perangkat Anda.',
+        reason: null,
+        capturedAt: null,
+      });
+    })();
+
+    return () => {
+      active = false;
+    };
   }, [
     isGeofenceRequired,
     isLoading,
@@ -370,12 +429,60 @@ export default function AbsenPage({
     isDifferentOfficeToday,
     todayRecord?.checkOutTime,
     checkOfficeLocation,
+    geoResumeNonce,
   ]);
+
+  useEffect(() => {
+    const handleResume = () => {
+      setNow(new Date());
+      setGeoState({
+        status: 'idle',
+        coords: null,
+        distanceMeters: null,
+        radiusMeters: null,
+        accuracyMeters: null,
+        message: '',
+        reason: null,
+        capturedAt: null,
+      });
+      setGeoResumeNonce((prev) => prev + 1);
+
+      if (session && onRetryLoad) {
+        const nowMs = Date.now();
+        if (nowMs - lastResumeRetryRef.current >= 5000) {
+          lastResumeRetryRef.current = nowMs;
+          onRetryLoad();
+        }
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') handleResume();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pageshow', handleResume);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pageshow', handleResume);
+    };
+  }, [session?.user?.id, onRetryLoad]);
 
   const handleLoginSubmit = async (event) => {
     event.preventDefault();
+    if (inlineLoginSubmittingRef.current || authSubmitting) return;
+
+    if (!loginEmail.trim() || !loginPassword) {
+      setActionError('Isi email dan password terlebih dahulu.');
+      return;
+    }
+
+    inlineLoginSubmittingRef.current = true;
     setActionError('');
-    await onLogin?.({ email: loginEmail.trim(), password: loginPassword });
+    try {
+      await onLogin?.({ email: loginEmail.trim(), password: loginPassword });
+    } finally {
+      inlineLoginSubmittingRef.current = false;
+    }
   };
 
   const handleSubmitCheckIn = async (event) => {
@@ -419,8 +526,12 @@ export default function AbsenPage({
     try {
       let coordsForSubmit = geoState.coords;
       if (isGeofenceRequired) {
-        const latestGeo =
-          geoState.status === 'inside' && geoState.coords ? geoState : await checkOfficeLocation();
+        const isGeoFresh =
+          geoState.status === 'inside' &&
+          geoState.coords &&
+          geoState.capturedAt &&
+          Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
+        const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
         if (!latestGeo || latestGeo.status !== 'inside') {
           setActionError(
             latestGeo?.message || `Anda harus berada di dalam radius ${office.name} untuk check-in.`
@@ -450,7 +561,7 @@ export default function AbsenPage({
       });
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
-      setActionError(err?.message || 'Gagal mencatat check-in.');
+      setActionError(mapUserError(err, 'Gagal mencatat check-in.'));
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
@@ -492,8 +603,12 @@ export default function AbsenPage({
     try {
       let coordsForSubmit = geoState.coords;
       if (isGeofenceRequired) {
-        const latestGeo =
-          geoState.status === 'inside' && geoState.coords ? geoState : await checkOfficeLocation();
+        const isGeoFresh =
+          geoState.status === 'inside' &&
+          geoState.coords &&
+          geoState.capturedAt &&
+          Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
+        const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
         if (!latestGeo || latestGeo.status !== 'inside') {
           setActionError(
             latestGeo?.message || `Anda harus berada di dalam radius ${office.name} untuk check-out.`
@@ -516,7 +631,7 @@ export default function AbsenPage({
       });
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
-      setActionError(err?.message || 'Gagal mencatat check-out.');
+      setActionError(mapUserError(err, 'Gagal mencatat check-out.'));
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
@@ -550,7 +665,7 @@ export default function AbsenPage({
       });
       setDeviceReason('');
     } catch (err) {
-      setDeviceReqError(err?.message || 'Gagal mengirim izin perangkat ke Manajer/HR.');
+      setDeviceReqError(mapUserError(err, 'Gagal mengirim izin perangkat ke Manajer/HR.'));
     } finally {
       setSubmittingDeviceReq(false);
     }
@@ -563,8 +678,9 @@ export default function AbsenPage({
           QR Kantor Tidak Dikenali
         </strong>
         <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          Silakan scan ulang QR resmi kantor (Tanah Lot 1, Tanah Lot 2, Sanur, Tanjung Benoa, KS
-          Square, atau Semat) yang memiliki parameter <code>?kantor=...</code>.
+          Silakan pindai ulang QR resmi kantor Anda (Tanah Lot 1, Tanah Lot 2, Sanur, Tanjung
+          Benoa, KS Square, atau Semat). Jika sudah memindai QR yang benar, hubungi Manajer/HR
+          untuk bantuan.
         </p>
       </div>
     </div>
@@ -581,6 +697,10 @@ export default function AbsenPage({
         <input
           id="absen-login-email"
           type="email"
+          inputMode="email"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
           autoComplete="email"
           placeholder="nama@perusahaan.com"
           value={loginEmail}
@@ -595,6 +715,9 @@ export default function AbsenPage({
           <input
             id="absen-login-password"
             type={showLoginPassword ? 'text' : 'password'}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
             autoComplete="current-password"
             placeholder="Masukkan password"
             value={loginPassword}
@@ -613,7 +736,17 @@ export default function AbsenPage({
         </div>
       </div>
 
-      {authError && <div className="field-error" style={{ marginBottom: '12px' }}>{authError}</div>}
+      {actionError && (
+        <div className="field-error" style={{ marginBottom: '12px' }}>
+          {actionError}
+        </div>
+      )}
+
+      {displayAuthError && (
+        <div className="field-error" style={{ marginBottom: '12px' }}>
+          {displayAuthError}
+        </div>
+      )}
 
       <button
         type="submit"
@@ -823,8 +956,9 @@ export default function AbsenPage({
         <div>
           <h2>Gagal Memuat Data Absensi</h2>
           <p>
-            {dataError ||
-              'Terjadi kesalahan saat memuat data absensi. Periksa koneksi internet lalu coba lagi.'}
+            {dataError
+              ? mapUserError(dataError, dataError)
+              : 'Terjadi kesalahan saat memuat data absensi. Periksa koneksi internet lalu coba lagi.'}
           </p>
         </div>
       </div>
@@ -863,7 +997,7 @@ export default function AbsenPage({
   const renderGeofenceStatus = () => {
     if (!isGeofenceRequired) return null;
 
-    if (geoState.status === 'checking' || geoState.status === 'idle') {
+    if (geoState.status === 'checking') {
       return (
         <div className="absen-geo-box absen-geo-box--checking" role="status" aria-live="polite">
           <div className="absen-geo-head">
@@ -873,6 +1007,32 @@ export default function AbsenPage({
             </span>
           </div>
           <span className="skeleton-bar" style={{ width: '78%', height: '12px' }} />
+        </div>
+      );
+    }
+
+    if (geoState.status === 'idle') {
+      return (
+        <div className="absen-geo-box absen-geo-box--checking" role="status" aria-live="polite">
+          <div className="absen-geo-head">
+            <span className="absen-geo-title">
+              <MapPinIcon />
+              <strong>Periksa Lokasi GPS</strong>
+            </span>
+          </div>
+          <p className="absen-geo-meta">
+            {geoState.message ||
+              'Tekan tombol di bawah untuk memeriksa lokasi GPS perangkat Anda. Pastikan izin Lokasi aktif di browser.'}
+          </p>
+          <button
+            type="button"
+            className="btn btn-primary absen-geo-refresh-btn"
+            style={{ marginTop: '10px' }}
+            onClick={checkOfficeLocation}
+            disabled={submittingAction}
+          >
+            Periksa Lokasi Saya
+          </button>
         </div>
       );
     }
@@ -913,7 +1073,12 @@ export default function AbsenPage({
                 ? 'Di Luar Radius Kantor'
                 : 'Lokasi GPS Tidak Tersedia'}
           </h2>
-          <p>{geoState.message}</p>
+          <p>
+            {geoState.message}
+            {geoState.status === 'outside' || geoState.reason === 'accuracy_too_low'
+              ? ' Jika Anda sudah di area kantor, hubungi Manajer/HR.'
+              : ''}
+          </p>
           <button
             type="button"
             className="btn absen-geo-refresh-btn"
@@ -1013,6 +1178,10 @@ export default function AbsenPage({
               );
             })}
           </select>
+          <p className="absen-checkout-status" style={{ marginTop: '6px' }}>
+            Keterangan: &ldquo;Belum buka&rdquo; berarti jadwal check-in shift itu belum dimulai;
+            &ldquo;Tutup&rdquo; berarti batas waktu check-in shift itu sudah lewat.
+          </p>
           {errors.shiftCode && <div className="field-error">{errors.shiftCode}</div>}
         </div>
 
@@ -1069,9 +1238,15 @@ export default function AbsenPage({
         >
           {submittingAction
             ? 'Menyimpan...'
-            : isWindowLocked
-              ? 'Check-in (Terkunci)'
-              : 'Check-in'}
+            : !selectedShiftObj && !allShiftsClosed
+              ? 'Pilih shift terlebih dahulu'
+              : isWindowLocked
+                ? 'Check-in (Terkunci)'
+                : isGeofenceRequired && geoState.status !== 'inside'
+                  ? geoState.reason === 'accuracy_too_low'
+                    ? 'Periksa lokasi GPS dulu'
+                    : 'Lokasi di luar radius / akurasi rendah'
+                  : 'Check-in'}
         </button>
       </form>
     );
@@ -1090,6 +1265,14 @@ export default function AbsenPage({
 
     return (
       <div className="absen-stage">
+        <div className="absen-success-banner" role="status" aria-live="polite">
+          <CheckCircleIcon />
+          <div>
+            <h2>Check-in berhasil pukul {formatDisplayTime(todayRecord.checkInTime)}</h2>
+            <p>Anda sudah tercatat hadir. Silakan check-out pada jam yang tersedia.</p>
+          </div>
+        </div>
+
         <div className="absen-stage-header">
           <div>
             <span className="absen-stage-eyebrow">Tahap Check-out</span>
@@ -1142,9 +1325,13 @@ export default function AbsenPage({
           >
             {submittingAction
               ? 'Menyimpan...'
-              : availability.canCheckout
-                ? 'Check-out Sekarang'
-                : 'Check-out (Terkunci)'}
+              : !availability.canCheckout
+                ? 'Check-out (Belum Dibuka)'
+                : isGeofenceRequired && geoState.status !== 'inside'
+                  ? geoState.reason === 'accuracy_too_low'
+                    ? 'Periksa lokasi GPS dulu'
+                    : 'Lokasi di luar radius / akurasi rendah'
+                  : 'Check-out Sekarang'}
           </button>
 
           <p className="absen-checkout-status" role="status" aria-live="polite">
@@ -1268,10 +1455,20 @@ export default function AbsenPage({
   return (
     <main className="absen-shell">
       <section className="absen-card" aria-label="Halaman absensi karyawan">
+        {inAppBrowserName && (
+          <div className="inapp-browser-banner" role="status">
+            <p>
+              Anda membuka halaman ini dari {inAppBrowserName}. Agar lokasi dan sesi login
+              tersimpan, buka kembali link absensi di{' '}
+              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Safari' : 'Chrome'}.
+            </p>
+          </div>
+        )}
+
         <div className="absen-office-banner">
           <div className="absen-office-kicker">
             <span className="absen-office-dot" aria-hidden="true" />
-            <span>Lokasi Terdeteksi dari QR</span>
+            <span>Kantor dari QR yang dipindai</span>
           </div>
           <h1>{office ? office.name : 'Lokasi Belum Terdeteksi'}</h1>
         </div>
@@ -1309,7 +1506,7 @@ export default function AbsenPage({
                           ? renderCheckoutStage()
                           : renderCheckInForm()}
 
-        {!isLoading && deviceState.status !== 'checking' && (
+        {session && !isLoading && deviceState.status !== 'checking' && (
           <footer className="absen-footer">
             <div style={{ display: 'flex', gap: '8px', width: '100%', flexWrap: 'wrap' }}>
               <button

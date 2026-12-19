@@ -8,8 +8,12 @@
   --login-surface: #fbf8f3;
   --login-card: #fdfaf5;
 
+  min-height: 100vh;
   min-height: 100svh;
-  padding: clamp(24px, 4.5vh, 48px) clamp(24px, 8vw, 112px);
+  padding:
+    max(clamp(24px, 4.5vh, 48px), env(safe-area-inset-top))
+    clamp(24px, 8vw, 112px)
+    max(clamp(24px, 4.5vh, 48px), env(safe-area-inset-bottom));
   display: grid;
   place-items: center;
   background:
@@ -500,7 +504,10 @@
 
 @media (max-width: 1080px) {
   .login-page {
-    padding: 20px;
+    padding:
+      max(20px, env(safe-area-inset-top))
+      20px
+      max(20px, env(safe-area-inset-bottom));
   }
 
   .login-shell {
@@ -538,8 +545,12 @@
   }
 
   .login-panel--form {
+    min-height: 100vh;
     min-height: 100svh;
-    padding: 28px 32px 26px;
+    padding:
+      max(28px, env(safe-area-inset-top))
+      32px
+      max(26px, env(safe-area-inset-bottom));
   }
 
   .login-form-wrap {
@@ -559,7 +570,10 @@
 
 @media (max-width: 600px) {
   .login-panel--form {
-    padding: 24px 22px 22px;
+    padding:
+      max(24px, env(safe-area-inset-top))
+      22px
+      max(22px, env(safe-area-inset-bottom));
   }
 
   .login-form-wrap {
@@ -579,5 +593,16 @@
 @media (max-width: 380px) {
   .login-panel--form {
     padding-inline: 18px;
+  }
+}
+
+/* Touch coarse pointers (IOS-05): 16px anti-zoom login inputs + 44px calendar days */
+@media (pointer: coarse) {
+  .login-field input {
+    font-size: 16px;
+  }
+
+  .calendar-card__day {
+    min-height: 44px;
   }
 }

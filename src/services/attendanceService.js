@@ -1,6 +1,9 @@
 export function parseIsoDate(dateStr) {
-  const [y, m, d] = dateStr.split('-').map(Number);
-  return new Date(y, m - 1, d);
+  const text = String(dateStr ?? '').slice(0, 10);
+  const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return new Date(NaN);
+  const [, year, month, day] = match.map(Number);
+  return new Date(year, month - 1, day);
 }
 
 export function formatIsoDate(dateObj) {

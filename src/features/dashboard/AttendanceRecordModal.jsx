@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { getTodayIso, getWitaParts } from '../../services/attendanceService.js';
+import { mapUserError } from '../../utils/errorMessages.js';
 
 const STATUS_OPTIONS = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Tidak Hadir'];
 
@@ -15,6 +16,7 @@ export default function AttendanceRecordModal({
   isOpen,
   onClose,
   employees,
+  attendanceRecords = [],
   defaultEmployeeId = '',
   onSaveAttendance,
 }) {
@@ -26,9 +28,28 @@ export default function AttendanceRecordModal({
   const [status, setStatus] = useState('Hadir');
   const [note, setNote] = useState('');
   const [errors, setErrors] = useState({});
+  const [submitError, setSubmitError] = useState('');
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const requiresTime = status === 'Hadir' || status === 'Terlambat';
+
+  const existingRecord =
+    (attendanceRecords || []).find(
+      (item) => item.employeeId === employeeId && item.date === date
+    ) || null;
+
+  const existingSourceLabel =
+    existingRecord?.source === 'manual'
+      ? 'Catatan manual HR'
+      : existingRecord?.source === 'qr'
+        ? 'Scan QR kantor'
+        : existingRecord?.source || '-';
+
+  useEffect(() => {
+    setConfirmOverwrite(false);
+    setSubmitError('');
+  }, [employeeId, date]);
 
   const validate = () => {
     const nextErrors = {};
@@ -45,9 +66,14 @@ export default function AttendanceRecordModal({
   const handleSubmit = async (event) => {
     event.preventDefault();
     if (isSubmitting || !validate()) return;
+    if (existingRecord && !confirmOverwrite) {
+      setSubmitError('Centang konfirmasi untuk menimpa data absensi yang sudah tercatat.');
+      return;
+    }
 
     const selectedEmp = employees.find((emp) => emp.id === employeeId);
     setIsSubmitting(true);
+    setSubmitError('');
     try {
       await onSaveAttendance({
         id: `att-${employeeId}-${date}`,
@@ -58,6 +84,8 @@ export default function AttendanceRecordModal({
         status,
         note: note.trim(),
       });
+    } catch (err) {
+      setSubmitError(mapUserError(err, 'Gagal menyimpan absensi. Coba lagi.'));
     } finally {
       setIsSubmitting(false);
     }
@@ -78,7 +106,11 @@ export default function AttendanceRecordModal({
             type="submit"
             form="attendance-record-form"
             className={`btn btn-primary${isSubmitting ? ' btn--loading' : ''}`}
-            disabled={employees.length === 0 || isSubmitting}
+            disabled={
+              employees.length === 0 ||
+              isSubmitting ||
+              Boolean(existingRecord && !confirmOverwrite)
+            }
           >
             {isSubmitting ? 'Menyimpan...' : 'Simpan Absensi'}
           </button>
@@ -159,6 +191,38 @@ export default function AttendanceRecordModal({
               </select>
               {errors.status && <div className="field-error">{errors.status}</div>}
             </div>
+
+            {existingRecord && (
+              <div className="modal-info-card modal-info-card--muted" role="status">
+                <span className="modal-info-label">Absensi Sudah Tercatat</span>
+                <span className="modal-info-value">
+                  {existingRecord.status}
+                  {existingRecord.checkInTime || existingRecord.time
+                    ? ` · Masuk ${existingRecord.checkInTime || existingRecord.time}`
+                    : ''}
+                  {existingRecord.checkOutTime ? ` · Keluar ${existingRecord.checkOutTime}` : ''}
+                  {` · ${existingSourceLabel}`}
+                </span>
+                <label htmlFor="att-confirm-overwrite" className="checkbox-row">
+                  <input
+                    id="att-confirm-overwrite"
+                    type="checkbox"
+                    checked={confirmOverwrite}
+                    onChange={(e) => {
+                      setConfirmOverwrite(e.target.checked);
+                      setSubmitError('');
+                    }}
+                  />
+                  <span>Timpa data absensi yang sudah tercatat</span>
+                </label>
+              </div>
+            )}
+
+            {submitError && (
+              <div role="alert" className="modal-alert-error modal-alert-error--spaced">
+                {submitError}
+              </div>
+            )}
 
             <div className="form-field">
               <label htmlFor="att-note">Catatan (Opsional)</label>

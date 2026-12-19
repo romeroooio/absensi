@@ -239,6 +239,7 @@ export default function AttendanceMatrix({
   employees,
   attendanceRecords,
   requests,
+  hasDataError = false,
   todayIso,
   periodStartDate,
   onShiftPeriod,
@@ -441,7 +442,9 @@ export default function AttendanceMatrix({
         <div className="empty-state matrix-empty-state">
           <EmptyMatrixIllustration />
           <span>
-            Belum ada karyawan. Tambahkan karyawan di menu Karyawan untuk mulai mencatat absensi.
+            {hasDataError
+              ? 'Data karyawan belum dapat dimuat. Periksa koneksi lalu gunakan tombol Coba Lagi di bagian atas.'
+              : 'Belum ada karyawan. Tambahkan karyawan melalui tombol Tambah Karyawan di menu Persetujuan HR untuk mulai mencatat absensi.'}
           </span>
         </div>
       ) : (

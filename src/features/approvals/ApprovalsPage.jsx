@@ -10,6 +10,7 @@ import {
   parseIsoDate,
 } from '../../services/attendanceService.js';
 import { DEVICE_BINDING_ENABLED } from '../absen/deviceUtils.js';
+import { mapUserError } from '../../utils/errorMessages.js';
 import EmployeeFormModal from '../employees/EmployeeFormModal.jsx';
 import ApprovalDetailModal from './ApprovalDetailModal.jsx';
 import OfficeLocationModal from './OfficeLocationModal.jsx';
@@ -418,6 +419,7 @@ export default function ApprovalsPage({
   const [isOfficeLocationOpen, setIsOfficeLocationOpen] = useState(false);
   const [exportingXls, setExportingXls] = useState(false);
   const [exportError, setExportError] = useState('');
+  const [showIosExportHint, setShowIosExportHint] = useState(false);
 
   const allRequests = [
     ...requests.map((req) => ({ ...req, kind: 'leave' })),
@@ -487,6 +489,7 @@ export default function ApprovalsPage({
     if (exportingXls) return;
     setExportingXls(true);
     setExportError('');
+    setShowIosExportHint(false);
     try {
       const days = getRecapPeriodDays(getTodayIso());
       const exportAttendance = onEnsurePeriodLoaded
@@ -523,10 +526,13 @@ export default function ApprovalsPage({
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      if (/iPhone|iPad|iPod/.test(navigator.userAgent)) {
+        setShowIosExportHint(true);
+      }
     } catch (err) {
       setExportError(
-        err?.message || 'Gagal mengekspor laporan .xls. Periksa koneksi lalu coba lagi.'
+        mapUserError(err, 'Gagal mengekspor laporan .xls. Periksa koneksi lalu coba lagi.')
       );
     } finally {
       setExportingXls(false);
@@ -577,6 +583,12 @@ export default function ApprovalsPage({
         </div>
       )}
 
+      {showIosExportHint && !exportError && (
+        <p className="modal-info-meta" role="status" style={{ marginBottom: '12px' }}>
+          Jika file terbuka di Safari, ketuk Bagikan → Simpan ke File.
+        </p>
+      )}
+
       <section className="panel" aria-label="Daftar pengajuan persetujuan HR">
         <div className="filter-bar approvals-filter-bar">
           <div className="approvals-filter-group">
@@ -624,7 +636,7 @@ export default function ApprovalsPage({
         </div>
 
         <div
-          className="table-scroll"
+          className="table-scroll approvals-table-wrap"
           role="region"
           aria-label="Tabel daftar pengajuan"
           tabIndex={0}
@@ -671,7 +683,7 @@ export default function ApprovalsPage({
 
                   return (
                     <tr key={`${req.kind}-${req.id}`}>
-                      <td>
+                      <td data-label="Nama Karyawan">
                         <div className="emp-cell">
                           <div>
                             <strong>{req.employeeName}</strong>
@@ -679,7 +691,7 @@ export default function ApprovalsPage({
                           </div>
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Jenis Pengajuan">
                         <div>{req.type}</div>
                         {isDevice && req.conflictEmployeeName && (
                           <span className="device-conflict-tag">
@@ -687,7 +699,7 @@ export default function ApprovalsPage({
                           </span>
                         )}
                       </td>
-                      <td>
+                      <td data-label="Tanggal">
                         <div>{dateLabel}</div>
                         <div className="table-submeta">
                           {isDevice
@@ -697,10 +709,10 @@ export default function ApprovalsPage({
                               : `${duration} hari`}
                         </div>
                       </td>
-                      <td>
+                      <td data-label="Status">
                         <StatusBadge status={req.status} />
                       </td>
-                      <td>
+                      <td data-label="Aksi">
                         <button
                           type="button"
                           className="btn btn-sm btn-primary"

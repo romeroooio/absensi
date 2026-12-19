@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   formatFullDateId,
   formatIsoDate,
@@ -25,6 +25,7 @@ export default function EmployeeDashboardPage({
   employees,
   attendanceRecords,
   requests,
+  hasDataError = false,
   onSubmitRequest,
   onEnsurePeriodLoaded,
 }) {
@@ -33,10 +34,21 @@ export default function EmployeeDashboardPage({
     getRecapPeriodStartIso(todayIso)
   );
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [periodError, setPeriodError] = useState('');
+
+  const loadPeriod = useCallback(async () => {
+    if (!onEnsurePeriodLoaded) return;
+    try {
+      await onEnsurePeriodLoaded(periodStartDate);
+      setPeriodError('');
+    } catch {
+      setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+    }
+  }, [periodStartDate, onEnsurePeriodLoaded]);
 
   useEffect(() => {
-    onEnsurePeriodLoaded?.(periodStartDate)?.catch?.(() => {});
-  }, [periodStartDate, onEnsurePeriodLoaded]);
+    loadPeriod();
+  }, [loadPeriod]);
 
   const handleShiftPeriod = (deltaMonths) => {
     const current = parseIsoDate(periodStartDate);
@@ -48,23 +60,6 @@ export default function EmployeeDashboardPage({
   const handleResetPeriod = () => {
     setPeriodStartDate(getRecapPeriodStartIso(todayIso));
   };
-
-  const stats = employees.reduce(
-    (acc, emp) => {
-      const status = getEmployeeDayStatus(
-        emp,
-        todayIso,
-        requests,
-        attendanceRecords,
-        undefined,
-        todayIso
-      );
-      if (status.code === 'present' || status.code === 'late') acc.present += 1;
-      if (status.code === 'not-yet') acc.notYet += 1;
-      return acc;
-    },
-    { present: 0, notYet: 0 }
-  );
 
   const myRequests = currentEmployee
     ? requests.filter((req) => req.employeeId === currentEmployee.id)
@@ -84,6 +79,12 @@ export default function EmployeeDashboardPage({
       )
     : { label: 'Belum' };
 
+  const myPresentCount =
+    currentEmployee && (myTodayStatus.code === 'present' || myTodayStatus.code === 'late')
+      ? 1
+      : 0;
+  const myNotYetCount = currentEmployee && myTodayStatus.code === 'not-yet' ? 1 : 0;
+
   const myRemainingLeave = currentEmployee
     ? Math.max(0, (Number(currentEmployee.leaveQuota) || 0) - (Number(currentEmployee.usedLeave) || 0))
     : 0;
@@ -94,7 +95,7 @@ export default function EmployeeDashboardPage({
         <div>
           <h1>Dashboard Absensi</h1>
           <p>
-            {formatFullDateId(todayIso)} · Ringkasan tim &amp; catatan absensi pribadi
+            {formatFullDateId(todayIso)} · Status absensi saya hari ini
           </p>
         </div>
         <div className="page-header-actions">
@@ -115,12 +116,12 @@ export default function EmployeeDashboardPage({
           <div>
             <div className="kpi-label">Sudah Absen</div>
             <div className="kpi-value">
-              {stats.present}{' '}
+              {myPresentCount}{' '}
               <span style={{ fontSize: '15px', color: 'var(--text-muted)' }}>
                 / {employees.length}
               </span>
             </div>
-            <div className="kpi-note">Rekap seluruh karyawan</div>
+            <div className="kpi-note">Status saya hari ini</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <CheckCircleIcon />
@@ -131,12 +132,12 @@ export default function EmployeeDashboardPage({
           <div>
             <div className="kpi-label">Belum Absen</div>
             <div className="kpi-value">
-              {stats.notYet}{' '}
+              {myNotYetCount}{' '}
               <span style={{ fontSize: '15px', color: 'var(--text-muted)' }}>
                 / {employees.length}
               </span>
             </div>
-            <div className="kpi-note">Belum tercatat hari ini</div>
+            <div className="kpi-note">Saya belum tercatat hari ini</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <ClockIcon />
@@ -170,10 +171,20 @@ export default function EmployeeDashboardPage({
         </article>
       </section>
 
+      {periodError && (
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
+          {periodError}{' '}
+          <button type="button" className="btn btn-sm" onClick={loadPeriod}>
+            Coba Lagi
+          </button>
+        </div>
+      )}
+
       <AttendanceMatrix
         employees={employees}
         attendanceRecords={attendanceRecords}
         requests={requests}
+        hasDataError={hasDataError}
         todayIso={todayIso}
         periodStartDate={periodStartDate}
         onShiftPeriod={handleShiftPeriod}
