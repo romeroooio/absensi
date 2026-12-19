@@ -12,7 +12,7 @@ import {
 const MANAGER_TOP_NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: DashboardIcon },
   { id: 'employees', label: 'Karyawan', icon: EmployeesIcon },
-  { id: 'approvals', label: 'Persetujuan HR', icon: ApprovalsIcon },
+  { id: 'approvals', label: 'HR', icon: ApprovalsIcon },
 ];
 
 const EMPLOYEE_TOP_NAV = [

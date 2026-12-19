@@ -165,7 +165,7 @@ export default function EmployeePage({
                         ) : (
                           <>
                             Belum ada karyawan. Tambahkan karyawan melalui tombol{' '}
-                            <strong>Tambah Karyawan</strong> di menu Persetujuan HR.
+                            <strong>Tambah Karyawan</strong> di menu HR.
                           </>
                         )}
                       </td>

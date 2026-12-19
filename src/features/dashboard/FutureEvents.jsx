@@ -17,7 +17,7 @@ export default function FutureEvents({ requests = [], onOpenApprovals }) {
         </div>
         {onOpenApprovals && (
           <button type="button" className="btn btn-sm" onClick={onOpenApprovals}>
-            Lihat Persetujuan HR
+            Lihat Menu HR
           </button>
         )}
       </div>

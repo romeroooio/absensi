@@ -962,6 +962,10 @@ p {
   border-left: 4px solid var(--status-pending-border);
 }
 
+.panel + .anomaly-panel {
+  margin-top: 16px;
+}
+
 .anomaly-panel--clean {
   border-left-color: var(--status-present-border);
 }

@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   formatFullDateId,
   formatIsoDate,
   getEmployeeDayStatus,
-  getRecapPeriodRange,
   getRecapPeriodStartIso,
   getTodayIso,
   parseIsoDate,
@@ -17,7 +16,6 @@ import {
 } from '../../components/common/Icons.jsx';
 import AttendanceMatrix from './AttendanceMatrix.jsx';
 import AttendanceRecordModal from './AttendanceRecordModal.jsx';
-import AnomalyPanel from './AnomalyPanel.jsx';
 
 export default function DashboardPage({
   employees,
@@ -82,14 +80,6 @@ export default function DashboardPage({
   );
 
   const pendingRequestsCount = requests.filter((r) => r.status === 'Menunggu').length;
-  const periodRange = useMemo(() => getRecapPeriodRange(periodStartDate), [periodStartDate]);
-  const periodAttendanceRecords = useMemo(
-    () =>
-      attendanceRecords.filter(
-        (rec) => rec.date >= periodRange.startIso && rec.date <= periodRange.endIso
-      ),
-    [attendanceRecords, periodRange.startIso, periodRange.endIso]
-  );
 
   return (
     <>
@@ -161,8 +151,6 @@ export default function DashboardPage({
           </div>
         </article>
       </section>
-
-      <AnomalyPanel records={periodAttendanceRecords} employees={employees} todayIso={todayIso} />
 
       {isPeriodLoading && (
         <p className="absen-skeleton-caption" role="status" aria-live="polite">

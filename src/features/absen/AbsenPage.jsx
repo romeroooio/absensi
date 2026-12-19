@@ -915,7 +915,7 @@ export default function AbsenPage({
             </div>
             <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
               Alasan: &ldquo;{latestReq.reason}&rdquo;. Absensi akan otomatis terbuka setelah
-              Manajer/HR menyetujui di menu <strong>Persetujuan HR</strong>.
+              Manajer/HR menyetujui di menu <strong>HR</strong>.
             </p>
           </div>
         ) : (

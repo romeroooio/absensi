@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { MapPinIcon, PlusIcon, SearchIcon } from '../../components/common/Icons.jsx';
 import {
@@ -7,12 +7,14 @@ import {
   formatWorkTenure,
   getRecapPeriodDays,
   getRecapPeriodOptions,
+  getRecapPeriodRange,
   getRecapPeriodStartIso,
   getTodayIso,
   parseIsoDate,
 } from '../../services/attendanceService.js';
 import { DEVICE_BINDING_ENABLED } from '../absen/deviceUtils.js';
 import { mapUserError } from '../../utils/errorMessages.js';
+import AnomalyPanel from '../dashboard/AnomalyPanel.jsx';
 import EmployeeFormModal from '../employees/EmployeeFormModal.jsx';
 import ApprovalDetailModal from './ApprovalDetailModal.jsx';
 import OfficeLocationModal from './OfficeLocationModal.jsx';
@@ -422,8 +424,17 @@ export default function ApprovalsPage({
   const [exportingXls, setExportingXls] = useState(false);
   const [exportError, setExportError] = useState('');
   const [showIosExportHint, setShowIosExportHint] = useState(false);
+  const todayIso = getTodayIso();
   const [selectedExportStart, setSelectedExportStart] = useState(() =>
-    getRecapPeriodStartIso(getTodayIso())
+    getRecapPeriodStartIso(todayIso)
+  );
+  const currentPeriodRange = useMemo(() => getRecapPeriodRange(todayIso), [todayIso]);
+  const currentPeriodAttendance = useMemo(
+    () =>
+      attendanceRecords.filter(
+        (rec) => rec.date >= currentPeriodRange.startIso && rec.date <= currentPeriodRange.endIso
+      ),
+    [attendanceRecords, currentPeriodRange.startIso, currentPeriodRange.endIso]
   );
 
   const allRequests = [
@@ -561,7 +572,7 @@ export default function ApprovalsPage({
     <>
       <div className="page-header">
         <div>
-          <h1>Persetujuan HR</h1>
+          <h1>HR</h1>
           <p>
             Tinjau pengajuan cuti, izin sakit
             {DEVICE_BINDING_ENABLED ? ', izin perangkat baru' : ''}, dan ganti password karyawan
@@ -761,6 +772,12 @@ export default function ApprovalsPage({
           </table>
         </div>
       </section>
+
+      <AnomalyPanel
+        records={currentPeriodAttendance}
+        employees={employees}
+        todayIso={todayIso}
+      />
 
       {isEmployeeFormOpen && (
         <EmployeeFormModal

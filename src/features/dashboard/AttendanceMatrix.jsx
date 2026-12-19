@@ -483,7 +483,7 @@ export default function AttendanceMatrix({
           <span>
             {hasDataError
               ? 'Data karyawan belum dapat dimuat. Periksa koneksi lalu gunakan tombol Coba Lagi di bagian atas.'
-              : 'Belum ada karyawan. Tambahkan karyawan melalui tombol Tambah Karyawan di menu Persetujuan HR untuk mulai mencatat absensi.'}
+              : 'Belum ada karyawan. Tambahkan karyawan melalui tombol Tambah Karyawan di menu HR untuk mulai mencatat absensi.'}
           </span>
         </div>
       ) : (
