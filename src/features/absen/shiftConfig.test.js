@@ -4,16 +4,21 @@ import {
   CHECKIN_CLOSE_AFTER_MINUTES,
   LATE_GRACE_MINUTES,
   CHECKOUT_EARLY_TOLERANCE_MINUTES,
+  OFFICE_LIST,
+  OFFICE_SHIFTS_BY_OFFICE,
   formatCountdownDuration,
+  formatTimeHHMM,
+  getShiftByCode,
   getShiftsForOffice,
   getCheckInAvailability,
   getCheckoutAvailability,
+  resolveOfficeFromLocation,
 } from './shiftConfig.js';
 
 describe('shift window constants', () => {
   it('exposes the agreed check-in/check-out tolerances', () => {
     expect(CHECKIN_OPEN_BEFORE_MINUTES).toBe(10);
-    expect(CHECKIN_CLOSE_AFTER_MINUTES).toBe(60);
+    expect(CHECKIN_CLOSE_AFTER_MINUTES).toBe(30);
     expect(LATE_GRACE_MINUTES).toBe(30);
     expect(CHECKOUT_EARLY_TOLERANCE_MINUTES).toBe(20);
   });
@@ -30,6 +35,94 @@ describe('getShiftsForOffice', () => {
       checkoutTime: '19:00',
     });
   });
+
+  it('covers all six official offices', () => {
+    expect(OFFICE_LIST.map((office) => office.id)).toEqual([
+      'tanah-lot-1',
+      'tanah-lot-2',
+      'sanur',
+      'tanjung-benoa',
+      'ks-square',
+      'semat',
+    ]);
+    expect(Object.keys(OFFICE_SHIFTS_BY_OFFICE)).toEqual(OFFICE_LIST.map((o) => o.id));
+  });
+
+  it('prefers DB shifts when available and trims time strings to HH:MM', () => {
+    const shifts = getShiftsForOffice('sanur', [
+      {
+        officeId: 'sanur',
+        shiftCode: 'pagi',
+        label: 'Pagi Baru',
+        startTime: '07:30:00',
+        endTime: '15:30:00',
+      },
+      { officeId: 'semat', shiftCode: 'mid', label: 'Mid', startTime: '10:00', endTime: '18:00' },
+    ]);
+    expect(shifts).toEqual([
+      {
+        id: 'pagi',
+        code: 'pagi',
+        label: 'Pagi Baru',
+        startTime: '07:30',
+        checkoutTime: '15:30',
+      },
+    ]);
+  });
+
+  it('returns an empty array for an unknown office', () => {
+    expect(getShiftsForOffice('tidak-ada', [])).toEqual([]);
+    expect(getShiftsForOffice('', [])).toEqual([]);
+    expect(getShiftsForOffice(null, null)).toEqual([]);
+  });
+});
+
+describe('getShiftByCode', () => {
+  it('finds a shift by id or code', () => {
+    expect(getShiftByCode('semat', 'mid', [])).toMatchObject({
+      label: 'Mid (10.00–18.00)',
+      startTime: '10:00',
+      checkoutTime: '18:00',
+    });
+    expect(getShiftByCode('tanah-lot-1', 'pagi-sore', [])).toMatchObject({
+      startTime: '08:00',
+      checkoutTime: '19:00',
+    });
+    expect(getShiftByCode('sanur', 'sore', [])).toBeNull();
+    expect(getShiftByCode('', 'pagi', [])).toBeNull();
+  });
+});
+
+describe('resolveOfficeFromLocation', () => {
+  it('resolves by id and name through kantor or office query params', () => {
+    expect(resolveOfficeFromLocation('?kantor=tanah-lot-1', OFFICE_LIST)?.name).toBe('Tanah Lot 1');
+    expect(resolveOfficeFromLocation('?office=sanur', OFFICE_LIST)?.id).toBe('sanur');
+    expect(resolveOfficeFromLocation('?kantor=Tanjung%20Benoa', OFFICE_LIST)?.id).toBe(
+      'tanjung-benoa'
+    );
+    expect(resolveOfficeFromLocation('?office=KS%20SQUARE', OFFICE_LIST)?.id).toBe('ks-square');
+  });
+
+  it('normalizes whitespace, underscores, and case', () => {
+    expect(resolveOfficeFromLocation('?kantor=TANAH_LOT_2', OFFICE_LIST)?.id).toBe('tanah-lot-2');
+    expect(resolveOfficeFromLocation('?office=%20tanah%20lot%201%20', OFFICE_LIST)?.id).toBe(
+      'tanah-lot-1'
+    );
+  });
+
+  it('prefers kantor when both kantor and office are present', () => {
+    expect(resolveOfficeFromLocation('?kantor=sanur&office=semat', OFFICE_LIST)?.id).toBe('sanur');
+  });
+
+  it('returns null for empty, unknown, or malformed payloads without throwing', () => {
+    expect(resolveOfficeFromLocation('', OFFICE_LIST)).toBeNull();
+    expect(resolveOfficeFromLocation('?kantor=', OFFICE_LIST)).toBeNull();
+    expect(resolveOfficeFromLocation('?office=tidak-ada', OFFICE_LIST)).toBeNull();
+    expect(resolveOfficeFromLocation('?kantor=%E0%A4%A', OFFICE_LIST)).toBeNull();
+    expect(resolveOfficeFromLocation('?foo=bar', OFFICE_LIST)).toBeNull();
+    expect(resolveOfficeFromLocation('?kantor=tanah-lot-1', [])).not.toBeNull();
+    expect(resolveOfficeFromLocation('not a query string', undefined)).toBeNull();
+  });
 });
 
 describe('getCheckInAvailability for tanah-lot-1 pagi', () => {
@@ -37,6 +130,8 @@ describe('getCheckInAvailability for tanah-lot-1 pagi', () => {
     const result = getCheckInAvailability('pagi', new Date('2026-12-18T23:49:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckIn).toBe(false);
     expect(result.reason).toBe('too_early');
+    expect(result.openTime).toBe('07:50');
+    expect(result.closeTime).toBe('08:30');
   });
 
   it('opens at 07:50 WITA (2026-12-18T23:50Z), ten minutes before start', () => {
@@ -45,30 +140,87 @@ describe('getCheckInAvailability for tanah-lot-1 pagi', () => {
     expect(result.reason).toBe('ready');
   });
 
-  it('is still open at 09:00 WITA (2026-12-19T01:00Z), sixty minutes after start', () => {
-    const result = getCheckInAvailability('pagi', new Date('2026-12-19T01:00:00Z'), 'tanah-lot-1', []);
+  it('is still open exactly at 08:30 WITA (2026-12-19T00:30Z), thirty minutes after start', () => {
+    const result = getCheckInAvailability('pagi', new Date('2026-12-19T00:30:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckIn).toBe(true);
     expect(result.reason).toBe('ready');
   });
 
-  it('is closed at 09:01 WITA (2026-12-19T01:01Z)', () => {
-    const result = getCheckInAvailability('pagi', new Date('2026-12-19T01:01:00Z'), 'tanah-lot-1', []);
+  it('is closed at 08:31 WITA (2026-12-19T00:31Z)', () => {
+    const result = getCheckInAvailability('pagi', new Date('2026-12-19T00:31:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckIn).toBe(false);
     expect(result.reason).toBe('closed');
+    expect(result.message).toContain('Izin Terlambat');
+  });
+
+  it('handles a shift object directly and a missing schedule gracefully', () => {
+    const result = getCheckInAvailability(
+      { startTime: '10:00', label: 'Mid' },
+      new Date('2026-12-19T02:00:00Z')
+    );
+    expect(result.canCheckIn).toBe(true);
+    expect(result.openTime).toBe('09:50');
+    expect(result.closeTime).toBe('10:30');
+
+    const missing = getCheckInAvailability('tidak-ada', new Date(), 'semat', []);
+    expect(missing.canCheckIn).toBe(false);
+    expect(missing.reason).toBe('schedule_pending');
   });
 });
 
-describe('getCheckoutAvailability for tanah-lot-1 pagi', () => {
+describe('getCheckoutAvailability', () => {
   it('stays locked at 15:39 WITA (2026-12-19T07:39Z)', () => {
     const result = getCheckoutAvailability('pagi', new Date('2026-12-19T07:39:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckout).toBe(false);
     expect(result.reason).toBe('locked_until_time');
+    expect(result.unlockTime).toBe('15:40');
   });
 
-  it('unlocks at 15:40 WITA (2026-12-19T07:40Z), twenty minutes before 16:00', () => {
+  it('unlocks exactly at 15:40 WITA (2026-12-19T07:40Z), twenty minutes before 16:00', () => {
     const result = getCheckoutAvailability('pagi', new Date('2026-12-19T07:40:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckout).toBe(true);
     expect(result.reason).toBe('ready');
+  });
+
+  it('handles the 23:00 Tanjung Benoa sore shift and stays open at 23:59 WITA', () => {
+    const locked = getCheckoutAvailability(
+      'sore',
+      new Date('2026-12-19T14:39:00Z'),
+      'tanjung-benoa',
+      []
+    );
+    expect(locked.canCheckout).toBe(false);
+    expect(locked.unlockTime).toBe('22:40');
+
+    const open = getCheckoutAvailability(
+      'sore',
+      new Date('2026-12-19T14:40:00Z'),
+      'tanjung-benoa',
+      []
+    );
+    expect(open.canCheckout).toBe(true);
+
+    const late = getCheckoutAvailability(
+      'sore',
+      new Date('2026-12-19T15:59:00Z'),
+      'tanjung-benoa',
+      []
+    );
+    expect(late.canCheckout).toBe(true);
+  });
+
+  it('returns schedule_pending when the shift is unknown', () => {
+    const result = getCheckoutAvailability('sore', new Date(), 'sanur', []);
+    expect(result.canCheckout).toBe(false);
+    expect(result.reason).toBe('schedule_pending');
+  });
+});
+
+describe('formatTimeHHMM', () => {
+  it('formats WITA time and handles the midnight rollover', () => {
+    expect(formatTimeHHMM(new Date('2026-12-19T00:05:00Z'))).toBe('08:05');
+    expect(formatTimeHHMM(new Date('2026-12-19T16:05:00Z'))).toBe('00:05');
+    expect(formatTimeHHMM(new Date('2026-12-19T15:59:00Z'))).toBe('23:59');
   });
 });
 

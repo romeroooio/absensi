@@ -1,0 +1,800 @@
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  from: vi.fn(),
+  rpc: vi.fn(),
+  invoke: vi.fn(),
+  getSession: vi.fn(),
+  signInWithPassword: vi.fn(),
+}));
+
+vi.mock('../utils/supabase.js', () => ({
+  supabase: {
+    from: (...args) => mocks.from(...args),
+    rpc: (...args) => mocks.rpc(...args),
+    functions: { invoke: (...args) => mocks.invoke(...args) },
+    auth: {
+      getSession: (...args) => mocks.getSession(...args),
+      signInWithPassword: (...args) => mocks.signInWithPassword(...args),
+    },
+  },
+  isSupabaseConfigured: true,
+  supabaseConfigError: '',
+}));
+
+import {
+  createEmployeeWithAccountInDb,
+  createLateCheckinRequestInDb,
+  createLeaveRequestInDb,
+  decideLateCheckinRequestInDb,
+  decideLeaveRequestInDb,
+  fetchAttendanceAuditLogs,
+  fetchAttendanceRecords,
+  fetchEmployees,
+  fetchOfficesAndShifts,
+  recordQrCheckInToDb,
+  recordQrCheckOutToDb,
+  updateOfficeLocationInDb,
+  verifyOrRegisterTrustedDeviceInDb,
+} from './supabaseRepository.js';
+
+let queryHandler = () => ({ data: [], error: null });
+
+function createQuery(table) {
+  const query = { table, operations: [] };
+  const chainable = [
+    'select',
+    'order',
+    'range',
+    'gte',
+    'lte',
+    'eq',
+    'limit',
+    'insert',
+    'update',
+    'upsert',
+    'delete',
+  ];
+  for (const method of chainable) {
+    query[method] = (...args) => {
+      query.operations.push({ method, args });
+      return query;
+    };
+  }
+  for (const method of ['single', 'maybeSingle']) {
+    query[method] = (...args) => {
+      query.operations.push({ method, args });
+      return Promise.resolve(queryHandler(query, method));
+    };
+  }
+  query.then = (onFulfilled, onRejected) =>
+    Promise.resolve().then(() => queryHandler(query)).then(onFulfilled, onRejected);
+  return query;
+}
+
+function opArgs(query, method) {
+  const op = query.operations.find((item) => item.method === method);
+  return op ? op.args : null;
+}
+
+function makeAttendanceRow(overrides = {}) {
+  return {
+    id: 'att-1',
+    employee_id: 'emp-1',
+    employee_name: 'Made Wirawan',
+    attendance_date: '2026-12-19',
+    status: 'Hadir',
+    check_in_time: '08:00',
+    check_out_time: null,
+    office_id: 'tanah-lot-1',
+    office_name: 'Tanah Lot 1',
+    shift_code: 'pagi',
+    shift_label: 'Pagi (08.00–16.00)',
+    source: 'qr-absen',
+    note: '',
+    check_in_accuracy: 12,
+    check_in_distance_meters: 20,
+    check_out_accuracy: null,
+    check_out_distance_meters: null,
+    fraud_flags: [],
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  queryHandler = () => ({ data: [], error: null });
+  mocks.from.mockImplementation((table) => createQuery(table));
+  mocks.getSession.mockResolvedValue({ data: { session: null } });
+  mocks.signInWithPassword.mockResolvedValue({ data: {}, error: null });
+});
+
+describe('fetchAttendanceRecords', () => {
+  it('paginates through 1000-row pages and stops on a short page', async () => {
+    const page0 = Array.from({ length: 1000 }, (_, i) =>
+      makeAttendanceRow({ id: `att-${i}`, employee_id: `emp-${i}` })
+    );
+    const page1 = [makeAttendanceRow({ id: 'att-last', employee_id: 'emp-last' })];
+    const seenRanges = [];
+    queryHandler = (query) => {
+      const range = opArgs(query, 'range');
+      seenRanges.push(range);
+      return { data: range[0] === 0 ? page0 : page1, error: null };
+    };
+    const onTruncated = vi.fn();
+
+    const rows = await fetchAttendanceRecords({
+      startDate: '2026-11-28',
+      endDate: '2026-12-27',
+      employeeId: 'emp-1',
+      onTruncated,
+    });
+
+    expect(mocks.from).toHaveBeenCalledTimes(2);
+    expect(seenRanges).toEqual([
+      [0, 999],
+      [1000, 1999],
+    ]);
+    expect(rows).toHaveLength(1001);
+    expect(onTruncated).not.toHaveBeenCalled();
+    expect(rows[0]).toMatchObject({
+      id: 'att-0',
+      employeeId: 'emp-0',
+      date: '2026-12-19',
+      checkInTime: '08:00',
+      shiftId: 'pagi',
+      fraudFlags: [],
+      checkInAccuracy: 12,
+      checkInDistanceMeters: 20,
+    });
+  });
+
+  it('applies date and employee filters and ordering to the query', async () => {
+    let captured = null;
+    queryHandler = (query) => {
+      captured = query;
+      return { data: [], error: null };
+    };
+    await fetchAttendanceRecords({
+      startDate: '2026-11-28',
+      endDate: '2026-12-27',
+      employeeId: 'emp-1',
+      includeTelemetry: false,
+    });
+    expect(opArgs(captured, 'gte')).toEqual(['attendance_date', '2026-11-28']);
+    expect(opArgs(captured, 'lte')).toEqual(['attendance_date', '2026-12-27']);
+    expect(opArgs(captured, 'eq')).toEqual(['employee_id', 'emp-1']);
+    expect(captured.operations.filter((op) => op.method === 'order')).toHaveLength(2);
+    const selectColumns = opArgs(captured, 'select')[0];
+    expect(selectColumns).not.toContain('fraud_flags');
+  });
+
+  it('flags truncation when the 10-page safety cap is reached with full pages', async () => {
+    queryHandler = () => ({
+      data: Array.from({ length: 1000 }, (_, i) => makeAttendanceRow({ id: `att-${i}` })),
+      error: null,
+    });
+    const onTruncated = vi.fn();
+    const rows = await fetchAttendanceRecords({ startDate: '2026-11-28', onTruncated });
+    expect(mocks.from).toHaveBeenCalledTimes(10);
+    expect(rows).toHaveLength(10000);
+    expect(onTruncated).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not flag truncation for an exact 1000-row dataset followed by an empty page', async () => {
+    let page = 0;
+    queryHandler = () => {
+      const current = page;
+      page += 1;
+      return {
+        data:
+          current === 0
+            ? Array.from({ length: 1000 }, (_, i) => makeAttendanceRow({ id: `att-${i}` }))
+            : [],
+        error: null,
+      };
+    };
+    const onTruncated = vi.fn();
+    const rows = await fetchAttendanceRecords({ startDate: '2026-11-28', onTruncated });
+    expect(mocks.from).toHaveBeenCalledTimes(2);
+    expect(rows).toHaveLength(1000);
+    expect(onTruncated).not.toHaveBeenCalled();
+  });
+
+  it('falls back to legacy columns when telemetry columns are missing', async () => {
+    let call = 0;
+    queryHandler = (query) => {
+      call += 1;
+      const columns = opArgs(query, 'select')[0];
+      if (columns.includes('fraud_flags')) {
+        return {
+          data: null,
+          error: { code: '42703', message: 'column "fraud_flags" does not exist' },
+        };
+      }
+      return { data: [makeAttendanceRow({ fraud_flags: undefined })], error: null };
+    };
+    const rows = await fetchAttendanceRecords({ startDate: '2026-11-28' });
+    expect(call).toBe(2);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].fraudFlags).toEqual([]);
+  });
+
+  it('sanitizes telemetry flags and numeric telemetry fields', async () => {
+    queryHandler = () => ({
+      data: [
+        makeAttendanceRow({
+          fraud_flags: ['SHARED_DEVICE_SAME_DAY', 123, null, 'IDENTICAL_COORDS'],
+          check_in_accuracy: '12.5',
+          check_in_distance_meters: '20',
+          check_out_accuracy: 'abc',
+          check_out_distance_meters: '',
+        }),
+      ],
+      error: null,
+    });
+    const [row] = await fetchAttendanceRecords({ startDate: '2026-11-28' });
+    expect(row.fraudFlags).toEqual(['SHARED_DEVICE_SAME_DAY', 'IDENTICAL_COORDS']);
+    expect(row.checkInAccuracy).toBe(12.5);
+    expect(row.checkInDistanceMeters).toBe(20);
+    expect(row.checkOutAccuracy).toBeNull();
+    expect(row.checkOutDistanceMeters).toBeNull();
+  });
+
+  it('throws database errors that are not missing telemetry columns', async () => {
+    queryHandler = () => ({ data: null, error: { code: '500', message: 'boom' } });
+    await expect(fetchAttendanceRecords({ startDate: '2026-11-28' })).rejects.toThrow('boom');
+  });
+});
+
+describe('fetchEmployees and fetchOfficesAndShifts', () => {
+  it('maps employee rows with safe defaults', async () => {
+    queryHandler = () => ({
+      data: [
+        {
+          id: 'emp-1',
+          name: 'Made Wirawan',
+          initials: 'MW',
+          division: 'Operasional',
+          leave_quota: '12',
+          used_leave: '2',
+          off_weekdays: [0, 6],
+        },
+      ],
+      error: null,
+    });
+    const rows = await fetchEmployees({ employeeId: 'emp-1' });
+    expect(rows[0]).toMatchObject({
+      id: 'emp-1',
+      nip: '',
+      name: 'Made Wirawan',
+      role: 'Karyawan',
+      division: 'Operasional',
+      leaveQuota: 12,
+      usedLeave: 2,
+      offWeekdays: [0, 6],
+      officeId: null,
+    });
+  });
+
+  it('loads authenticated offices with geofence columns and shifts', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session: { access_token: 'token' } } });
+    const queries = [];
+    queryHandler = (query) => {
+      queries.push(query);
+      if (query.table === 'offices') {
+        return {
+          data: [
+            {
+              id: 'tanah-lot-1',
+              name: 'Tanah Lot 1',
+              latitude: -8.65,
+              longitude: 115.21,
+              radius_meters: 75,
+            },
+          ],
+          error: null,
+        };
+      }
+      return {
+        data: [
+          {
+            id: 'shift-1',
+            office_id: 'tanah-lot-1',
+            shift_code: 'pagi',
+            label: 'Pagi',
+            start_time: '08:00',
+            end_time: '16:00',
+            sort_order: 1,
+          },
+        ],
+        error: null,
+      };
+    };
+    const result = await fetchOfficesAndShifts();
+    expect(result.authMode).toBe('auth');
+    expect(opArgs(queries[0], 'select')[0]).toContain('latitude');
+    expect(result.offices[0]).toMatchObject({
+      id: 'tanah-lot-1',
+      latitude: -8.65,
+      longitude: 115.21,
+      radiusMeters: 75,
+    });
+    expect(result.shifts[0]).toMatchObject({
+      officeId: 'tanah-lot-1',
+      shiftCode: 'pagi',
+      startTime: '08:00',
+      endTime: '16:00',
+    });
+  });
+
+  it('loads anon offices with only id and name columns', async () => {
+    let officesSelect = null;
+    queryHandler = (query) => {
+      if (query.table === 'offices') {
+        officesSelect = opArgs(query, 'select')[0];
+        return { data: [{ id: 'sanur', name: 'Sanur' }], error: null };
+      }
+      return { data: [], error: null };
+    };
+    const result = await fetchOfficesAndShifts();
+    expect(result.authMode).toBe('anon');
+    expect(officesSelect).toBe('id, name');
+    expect(result.offices).toEqual([
+      { id: 'sanur', name: 'Sanur', latitude: null, longitude: null, radiusMeters: null },
+    ]);
+  });
+
+  it('falls back to id/name offices when geo columns are denied', async () => {
+    mocks.getSession.mockResolvedValue({ data: { session: { access_token: 'token' } } });
+    const selects = [];
+    queryHandler = (query) => {
+      if (query.table === 'offices') {
+        const columns = opArgs(query, 'select')[0];
+        selects.push(columns);
+        if (columns.includes('latitude')) {
+          return { data: null, error: { code: '42501', message: 'permission denied' } };
+        }
+        return { data: [{ id: 'sanur', name: 'Sanur' }], error: null };
+      }
+      return { data: [], error: null };
+    };
+    const result = await fetchOfficesAndShifts();
+    expect(selects).toHaveLength(2);
+    expect(result.offices[0].latitude).toBeNull();
+  });
+});
+
+describe('updateOfficeLocationInDb', () => {
+  it('maps a missing-geo-columns error to an Indonesian service message', async () => {
+    queryHandler = () => ({
+      data: null,
+      error: { code: '42703', message: 'column "latitude" does not exist' },
+    });
+    await expect(
+      updateOfficeLocationInDb({
+        officeId: 'sanur',
+        latitude: -8.7,
+        longitude: 115.2,
+        radiusMeters: 75,
+      })
+    ).rejects.toThrow('Layanan lokasi GPS kantor belum siap');
+  });
+});
+
+describe('recordQrCheckInToDb / recordQrCheckOutToDb', () => {
+  it('calls submit_qr_attendance for check-in with normalized coordinates', async () => {
+    mocks.rpc.mockResolvedValue({ data: makeAttendanceRow(), error: null });
+    const result = await recordQrCheckInToDb({
+      officeId: 'tanah-lot-1',
+      shiftId: 'pagi',
+      coords: { latitude: '-8.65', longitude: '115.21', accuracy: '12.5' },
+      deviceId: 'dev-1',
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith('submit_qr_attendance', {
+      p_office_id: 'tanah-lot-1',
+      p_shift_code: 'pagi',
+      p_action: 'check_in',
+      p_latitude: -8.65,
+      p_longitude: 115.21,
+      p_accuracy_meters: 12.5,
+      p_device_id: 'dev-1',
+    });
+    expect(result).toMatchObject({ id: 'att-1', employeeId: 'emp-1', status: 'Hadir' });
+  });
+
+  it('converts NaN, null, and empty coordinates to null', async () => {
+    mocks.rpc.mockResolvedValue({ data: makeAttendanceRow(), error: null });
+    await recordQrCheckInToDb({
+      officeId: 'tanah-lot-1',
+      shiftId: 'pagi',
+      coords: { latitude: Number.NaN, longitude: null, accuracy: '' },
+      deviceId: '',
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      'submit_qr_attendance',
+      expect.objectContaining({
+        p_latitude: null,
+        p_longitude: null,
+        p_accuracy_meters: null,
+        p_device_id: null,
+      })
+    );
+  });
+
+  it('calls submit_qr_attendance for check-out with optional shift code', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: makeAttendanceRow({ check_out_time: '16:00', check_out_accuracy: 10 }),
+      error: null,
+    });
+    const result = await recordQrCheckOutToDb({
+      officeId: 'tanah-lot-1',
+      coords: { latitude: -8.65, longitude: 115.21, accuracy: 10 },
+      deviceId: 'dev-1',
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith(
+      'submit_qr_attendance',
+      expect.objectContaining({ p_action: 'check_out', p_shift_code: null })
+    );
+    expect(result.checkOutTime).toBe('16:00');
+    expect(result.checkOutAccuracy).toBe(10);
+  });
+
+  it('maps RPC application error prefixes and preserves their code', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: null,
+      error: { code: 'P0001', message: 'CHECKIN_CLOSED: Batas waktu check-in sudah tutup.' },
+    });
+    await expect(
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' })
+    ).rejects.toMatchObject({
+      code: 'CHECKIN_CLOSED',
+      message: 'Batas waktu check-in sudah tutup.',
+    });
+  });
+
+  it('maps NON_ATTENDANCE_RECORD_EXISTS and OFFICE_MISMATCH codes', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'NON_ATTENDANCE_RECORD_EXISTS: sudah dicatat HR sebagai Cuti.' },
+    });
+    await expect(
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' })
+    ).rejects.toMatchObject({ code: 'NON_ATTENDANCE_RECORD_EXISTS' });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'OFFICE_MISMATCH: sudah check-in di kantor lain.' },
+    });
+    await expect(
+      recordQrCheckOutToDb({ officeId: 'sanur', coords: null, deviceId: 'd' })
+    ).rejects.toMatchObject({ code: 'OFFICE_MISMATCH' });
+  });
+
+  it('maps missing schema and unknown network errors to Indonesian messages', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function submit_qr_attendance' },
+    });
+    await expect(
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' })
+    ).rejects.toThrow('Layanan absensi belum siap. Hubungi Manajer/HR.');
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'some unexpected network failure' },
+    });
+    await expect(
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' })
+    ).rejects.toThrow('Gagal mencatat absensi. Silakan periksa koneksi lalu coba lagi.');
+  });
+
+  it('rejects invalid RPC response payloads', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    await expect(
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' })
+    ).rejects.toThrow('Respons absensi dari server tidak valid.');
+  });
+
+  it('handles rapid concurrent double-scan where the second call hits ALREADY_CHECKED_IN', async () => {
+    mocks.rpc
+      .mockResolvedValueOnce({ data: makeAttendanceRow(), error: null })
+      .mockResolvedValueOnce({
+        data: null,
+        error: { message: 'ALREADY_CHECKED_IN: Anda sudah check-in hari ini.' },
+      });
+    const results = await Promise.allSettled([
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' }),
+      recordQrCheckInToDb({ officeId: 'sanur', shiftId: 'pagi', coords: null, deviceId: 'd' }),
+    ]);
+    expect(results[0].status).toBe('fulfilled');
+    expect(results[1].status).toBe('rejected');
+    expect(results[1].reason.code).toBe('ALREADY_CHECKED_IN');
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('employee account and leave requests', () => {
+  it('maps create-employee-account success response', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: {
+        employee: { id: 'emp-1', name: 'Budi', initials: 'BU' },
+        account: { email: 'budi@example.com', role: 'employee' },
+      },
+      error: null,
+    });
+    const result = await createEmployeeWithAccountInDb({
+      name: 'Budi',
+      initials: 'BU',
+      email: 'budi@example.com',
+      accountPassword: 'abc12345',
+    });
+    expect(result.employee).toMatchObject({ id: 'emp-1', name: 'Budi', division: 'Umum' });
+    expect(result.account).toEqual({ email: 'budi@example.com', role: 'employee' });
+  });
+
+  it('surfaces the server error message from the Edge Function JSON body', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        message: 'Edge Function returned a non-2xx status code',
+        context: { json: async () => ({ error: 'Email sudah dipakai akun lain.' }) },
+      },
+    });
+    await expect(createEmployeeWithAccountInDb({ name: 'Budi' })).rejects.toThrow(
+      'Email sudah dipakai akun lain.'
+    );
+  });
+
+  it('maps unreachable Edge Function and incomplete responses', async () => {
+    mocks.invoke.mockResolvedValueOnce({
+      data: null,
+      error: {
+        message: 'Failed to send a request to the Edge Function',
+        context: { json: async () => { throw new Error('no body'); } },
+      },
+    });
+    await expect(createEmployeeWithAccountInDb({ name: 'Budi' })).rejects.toThrow(
+      'Layanan pembuatan akun belum siap. Hubungi Manajer/HR.'
+    );
+
+    mocks.invoke.mockResolvedValueOnce({ data: {}, error: null });
+    await expect(createEmployeeWithAccountInDb({ name: 'Budi' })).rejects.toThrow(
+      'Respons pembuatan akun karyawan dari server tidak lengkap.'
+    );
+  });
+
+  it('maps LEAVE_OVERLAP RPC prefix to its parsed code and message', async () => {
+    queryHandler = () => ({
+      data: null,
+      error: { code: 'P0001', message: 'LEAVE_OVERLAP: bentrok dengan cuti lain.' },
+    });
+    await expect(
+      createLeaveRequestInDb({
+        employeeId: 'emp-1',
+        employeeName: 'Budi',
+        type: 'Cuti',
+        startDate: '2026-12-20',
+        endDate: '2026-12-21',
+        reason: 'Liburan',
+      })
+    ).rejects.toMatchObject({
+      code: 'LEAVE_OVERLAP',
+      message: 'bentrok dengan cuti lain.',
+    });
+  });
+
+  it('maps LEAVE_OVERLAP text without an RPC prefix', async () => {
+    queryHandler = () => ({
+      data: null,
+      error: { message: 'trigger failed with LEAVE_OVERLAP in body' },
+    });
+    await expect(
+      createLeaveRequestInDb({ employeeId: 'emp-1', type: 'Cuti', startDate: '2026-12-20', endDate: '2026-12-21', reason: 'x' })
+    ).rejects.toThrow('tumpang tindih');
+  });
+});
+
+describe('late check-in requests', () => {
+  const existingLate = {
+    id: 'late-1',
+    user_id: 'user-1',
+    employee_id: 'emp-1',
+    employee_name: 'Budi',
+    division: 'Operasional',
+    attendance_date: '2026-12-19',
+    office_id: 'sanur',
+    office_name: 'Sanur',
+    shift_code: 'pagi',
+    shift_label: 'Pagi',
+    requested_time: '08:45',
+    reason: 'Macet',
+    status: 'Menunggu',
+    created_at: '2026-12-19T00:45:00Z',
+  };
+
+  it('returns the existing pending request instead of inserting a duplicate', async () => {
+    const queries = [];
+    queryHandler = (query) => {
+      queries.push(query);
+      return { data: existingLate, error: null };
+    };
+    const result = await createLateCheckinRequestInDb({
+      userId: 'user-1',
+      employeeId: 'emp-1',
+      employeeName: 'Budi',
+      attendanceDate: '2026-12-19',
+      reason: 'Macet',
+    });
+    expect(result).toMatchObject({
+      id: 'late-1',
+      kind: 'late',
+      type: 'Izin Terlambat',
+      attendanceDate: '2026-12-19',
+      startDate: '2026-12-19',
+      endDate: '2026-12-19',
+    });
+    expect(queries).toHaveLength(1);
+    expect(queries[0].operations.some((op) => op.method === 'insert')).toBe(false);
+  });
+
+  it('inserts a new pending request when none exists', async () => {
+    let call = 0;
+    let insertQuery = null;
+    queryHandler = (query) => {
+      call += 1;
+      if (call === 1) return { data: null, error: null };
+      insertQuery = query;
+      return { data: existingLate, error: null };
+    };
+    const result = await createLateCheckinRequestInDb({
+      userId: 'user-1',
+      employeeId: 'emp-1',
+      employeeName: 'Budi',
+      division: 'Operasional',
+      attendanceDate: '2026-12-19',
+      officeId: 'sanur',
+      officeName: 'Sanur',
+      shiftCode: 'pagi',
+      shiftLabel: 'Pagi',
+      requestedTime: '08:45',
+      reason: 'Macet',
+    });
+    expect(result.id).toBe('late-1');
+    expect(opArgs(insertQuery, 'insert')[0]).toMatchObject({
+      user_id: 'user-1',
+      employee_id: 'emp-1',
+      attendance_date: '2026-12-19',
+      office_id: 'sanur',
+      shift_code: 'pagi',
+      requested_time: '08:45',
+      status: 'Menunggu',
+    });
+  });
+
+  it('maps duplicate 23505 to a clear pending message', async () => {
+    let call = 0;
+    queryHandler = () => {
+      call += 1;
+      if (call === 1) return { data: null, error: null };
+      return {
+        data: null,
+        error: { code: '23505', message: 'duplicate key value violates unique constraint' },
+      };
+    };
+    await expect(
+      createLateCheckinRequestInDb({ employeeId: 'emp-1', attendanceDate: '2026-12-19' })
+    ).rejects.toThrow('Sudah ada pengajuan izin terlambat yang masih Menunggu');
+  });
+
+  it('maps missing schema on check and insert to service-not-ready', async () => {
+    queryHandler = () => ({ data: null, error: { code: '42P01', message: 'relation does not exist' } });
+    await expect(
+      createLateCheckinRequestInDb({ employeeId: 'emp-1', attendanceDate: '2026-12-19' })
+    ).rejects.toThrow('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
+  });
+
+  it('maps decide_late_checkin_request responses and errors', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: {
+        request: { ...existingLate, status: 'Disetujui', decided_at: '2026-12-19T01:00:00Z' },
+        attendance_record: makeAttendanceRow({ status: 'Terlambat', check_in_time: '08:45' }),
+      },
+      error: null,
+    });
+    const result = await decideLateCheckinRequestInDb({
+      requestId: 'late-1',
+      nextStatus: 'Disetujui',
+      decisionNote: 'OK',
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith('decide_late_checkin_request', {
+      p_request_id: 'late-1',
+      p_decision: 'Disetujui',
+      p_note: 'OK',
+    });
+    expect(result.request.status).toBe('Disetujui');
+    expect(result.attendanceRecord).toMatchObject({ status: 'Terlambat', checkInTime: '08:45' });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'REQUEST_ALREADY_DECIDED: sudah diputuskan.' },
+    });
+    await expect(
+      decideLateCheckinRequestInDb({ requestId: 'late-1', nextStatus: 'Ditolak' })
+    ).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DECIDED' });
+  });
+
+  it('rejects invalid decide_late_checkin_request payloads', async () => {
+    mocks.rpc.mockResolvedValue({ data: {}, error: null });
+    await expect(
+      decideLateCheckinRequestInDb({ requestId: 'late-1', nextStatus: 'Disetujui' })
+    ).rejects.toThrow('Respons persetujuan izin terlambat dari server tidak valid.');
+  });
+});
+
+describe('leave decisions, audit logs, and device verification', () => {
+  it('maps decide_leave_request success and double-decision error', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: {
+        request: {
+          id: 'req-1',
+          employee_id: 'emp-1',
+          employee_name: 'Budi',
+          type: 'Cuti',
+          start_date: '2026-12-20',
+          end_date: '2026-12-21',
+          reason: 'Liburan',
+          status: 'Disetujui',
+          submitted_at: '2026-12-19',
+        },
+        quota_deducted_days: 2,
+      },
+      error: null,
+    });
+    const result = await decideLeaveRequestInDb({
+      requestId: 'req-1',
+      nextStatus: 'Disetujui',
+      decisionNote: 'OK',
+    });
+    expect(result.quotaDeductedDays).toBe(2);
+    expect(result.request).toMatchObject({ id: 'req-1', status: 'Disetujui' });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { message: 'REQUEST_ALREADY_DECIDED: sudah diputuskan.' },
+    });
+    await expect(
+      decideLeaveRequestInDb({ requestId: 'req-1', nextStatus: 'Ditolak' })
+    ).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DECIDED' });
+  });
+
+  it('returns an empty audit log list when the table is missing or errors', async () => {
+    queryHandler = () => ({
+      data: null,
+      error: { code: '42P01', message: 'relation attendance_audit_logs does not exist' },
+    });
+    await expect(fetchAttendanceAuditLogs()).resolves.toEqual([]);
+  });
+
+  it('maps verifyOrRegisterTrustedDeviceInDb success and missing schema', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: {
+        status: 'trusted',
+        trusted_device_id: 'dev-1',
+        trusted_device_label: 'Android · Chrome',
+      },
+      error: null,
+    });
+    await expect(
+      verifyOrRegisterTrustedDeviceInDb({ deviceId: 'dev-1', deviceLabel: 'Android · Chrome' })
+    ).resolves.toMatchObject({ status: 'trusted', trustedDeviceId: 'dev-1' });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find function register_first_trusted_device' },
+    });
+    await expect(
+      verifyOrRegisterTrustedDeviceInDb({ deviceId: 'dev-1', deviceLabel: 'x' })
+    ).resolves.toEqual({ status: 'unconfigured' });
+  });
+});

@@ -130,6 +130,43 @@ describe('getRecordAnomalyCodes', () => {
     }
   });
 
+  it('handles snake_case telemetry fields, time fallback, and timestamp dates', () => {
+    const legacyShape = {
+      id: 'rec-legacy',
+      employeeId: 'emp-1',
+      status: 'Hadir',
+      source: 'qr-absen',
+      date: '2026-12-19T08:00:00.000Z',
+      time: '08:00',
+      check_out_time: null,
+      fraudFlags: [],
+    };
+    expect(getRecordAnomalyCodes(legacyShape, TODAY)).toEqual(['MISSING_CHECKOUT']);
+
+    const checkedOutSnake = { ...legacyShape, check_out_time: '16:00' };
+    expect(getRecordAnomalyCodes(checkedOutSnake, TODAY)).toEqual([]);
+
+    const noCheckIn = { ...legacyShape, time: '', checkOutTime: null, check_out_time: null };
+    expect(getRecordAnomalyCodes(noCheckIn, TODAY)).toEqual([]);
+  });
+
+  it('keeps server flags even when the record is malformed or has unknown status', () => {
+    const record = {
+      id: 'rec-x',
+      date: '2026-12-19',
+      status: 'StatusBaru',
+      source: 'qr-absen',
+      checkInTime: '08:00',
+      fraudFlags: ['SHARED_DEVICE_SAME_DAY', 42, null, 'UNKNOWN_FLAG'],
+    };
+    expect(getRecordAnomalyCodes(record, TODAY)).toEqual([
+      'SHARED_DEVICE_SAME_DAY',
+      'MISSING_CHECKOUT',
+    ]);
+    expect(getRecordAnomalyCodes(record, '')).toEqual(['SHARED_DEVICE_SAME_DAY']);
+    expect(getRecordAnomalyCodes({ ...record, fraudFlags: 'not-an-array' }, '')).toEqual([]);
+  });
+
   it('does not derive MISSING_CHECKOUT without a reference today', () => {
     const past = makeRecord({ date: '2026-12-19', checkOutTime: null });
     expect(getRecordAnomalyCodes(past)).toEqual([]);
@@ -234,6 +271,13 @@ describe('formatMeters', () => {
     const formatted = formatMeters(1500);
     expect(formatted).toContain('km');
     expect(formatted).toContain('1');
+  });
+
+  it('switches from meters to kilometers at the 1000 m boundary', () => {
+    expect(formatMeters(999)).toMatch(/m$/);
+    expect(formatMeters(999)).not.toContain('km');
+    expect(formatMeters(1000)).toContain('km');
+    expect(formatMeters(1000)).toContain('1');
   });
 
   it('returns null for missing or invalid values', () => {
