@@ -133,7 +133,6 @@ function EyeIcon({ hidden = false }) {
 
 export default function AbsenPage({
   session,
-  userProfile,
   currentEmployee,
   isLoading = false,
   offices,
@@ -1277,9 +1276,8 @@ export default function AbsenPage({
           Akun Belum Terhubung ke Profil Karyawan
         </strong>
         <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          Akun <strong>{session?.user?.email}</strong> ({userProfile?.role || 'tanpa profil'})
-          belum dihubungkan ke data karyawan di sistem. Hubungi
-          Manajer/HR untuk menghubungkan profil karyawan Anda.
+          Akun <strong>{session?.user?.email || 'Anda'}</strong> belum terhubung ke profil
+          karyawan di sistem. Hubungi Manajer/HR untuk menghubungkan profil karyawan Anda.
         </p>
       </div>
     </div>

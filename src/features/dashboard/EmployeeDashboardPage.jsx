@@ -13,6 +13,7 @@ import {
   CheckCircleIcon,
   ClockIcon,
   EmployeesIcon,
+  MapPinIcon,
   PlusIcon,
 } from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
@@ -139,6 +140,15 @@ export default function EmployeeDashboardPage({
           </p>
         </div>
         <div className="page-header-actions">
+          {currentEmployee.officeId && (
+            <a
+              className="btn"
+              href={`/absen?office=${encodeURIComponent(currentEmployee.officeId)}`}
+            >
+              <MapPinIcon />
+              <span>Buka Absensi QR</span>
+            </a>
+          )}
           <button
             type="button"
             className="btn btn-primary"
