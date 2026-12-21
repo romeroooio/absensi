@@ -24,6 +24,7 @@ const TABS = ['Menunggu', 'Disetujui', 'Ditolak'];
 const KIND_FILTERS = [
   { value: 'all', label: 'Semua' },
   { value: 'leave', label: 'Cuti & Izin' },
+  { value: 'late', label: 'Izin Terlambat' },
   // Antrean perangkat dibekukan selama Device Binding nonaktif agar HR tidak
   // menyetujui/menolak izin yang tidak berpengaruh ke absensi QR.
   ...(DEVICE_BINDING_ENABLED ? [{ value: 'device', label: 'Perangkat' }] : []),
@@ -93,6 +94,7 @@ function resolveExportCell(employee, day, requests, attendanceRecords) {
     if (record.status === 'Sakit') return { text: 'SAKIT', bg: '#BED7EE', color: '#000000', metric: 'sakit' };
     if (record.status === 'Izin') return { text: 'IJIN', bg: '#BED7EE', color: '#000000', metric: 'ijin' };
     if (record.status === 'Tidak Hadir') return { text: 'ALPHA', bg: '#FF0000', color: '#000000', metric: null };
+    if (record.status === 'OFF') return { text: 'OFF', bg: '#FF0000', color: '#000000', metric: 'off' };
 
     const rawShift = String(record.shiftId || record.shiftLabel || '').trim().toLowerCase();
     if (rawShift) {
@@ -405,12 +407,14 @@ export default function ApprovalsPage({
   requests,
   deviceRequests = [],
   passwordRequests = [],
+  lateRequests = [],
   employees = [],
   attendanceRecords = [],
   offices = [],
   onDecision,
   onDeviceDecision,
   onPasswordDecision,
+  onLateDecision,
   onSaveEmployee,
   onUpdateOfficeLocation,
   onEnsurePeriodLoaded,
@@ -439,6 +443,14 @@ export default function ApprovalsPage({
 
   const allRequests = [
     ...requests.map((req) => ({ ...req, kind: 'leave' })),
+    ...lateRequests.map((req) => ({
+      ...req,
+      kind: 'late',
+      type: req.type || 'Izin Terlambat',
+      startDate: req.attendanceDate || req.startDate,
+      endDate: req.attendanceDate || req.endDate,
+      submittedAt: req.attendanceDate || req.submittedAt,
+    })),
     ...(DEVICE_BINDING_ENABLED
       ? deviceRequests.map((req) => ({ ...req, kind: 'device' }))
       : []),
@@ -464,15 +476,17 @@ export default function ApprovalsPage({
       req.type.toLowerCase().includes(q) ||
       req.division.toLowerCase().includes(q) ||
       String(req.requestedDeviceLabel || '').toLowerCase().includes(q) ||
-      String(req.conflictEmployeeName || '').toLowerCase().includes(q);
+      String(req.conflictEmployeeName || '').toLowerCase().includes(q) ||
+      String(req.officeName || '').toLowerCase().includes(q) ||
+      String(req.shiftLabel || '').toLowerCase().includes(q);
     return matchesTab && matchesKind && matchesSearch;
   });
 
   const emptyRequestMessage =
     allRequests.length === 0
       ? DEVICE_BINDING_ENABLED
-        ? 'Belum ada pengajuan cuti, izin sakit, izin perangkat, atau ganti password.'
-        : 'Belum ada pengajuan cuti, izin sakit, atau ganti password.'
+        ? 'Belum ada pengajuan cuti, izin sakit, izin terlambat, izin perangkat, atau ganti password.'
+        : 'Belum ada pengajuan cuti, izin sakit, izin terlambat, atau ganti password.'
       : searchQuery.trim() || kindFilter !== 'all'
         ? 'Tidak ada pengajuan yang sesuai dengan filter.'
         : `Belum ada pengajuan dengan status ${activeTab}.`;
@@ -500,6 +514,8 @@ export default function ApprovalsPage({
       await onDeviceDecision?.(requestId, nextStatus, note);
     } else if (selectedRequest?.kind === 'password') {
       await onPasswordDecision?.(requestId, nextStatus, note);
+    } else if (selectedRequest?.kind === 'late') {
+      await onLateDecision?.(requestId, nextStatus, note);
     } else {
       await onDecision(requestId, nextStatus, note);
     }
@@ -574,7 +590,7 @@ export default function ApprovalsPage({
         <div>
           <h1>HR</h1>
           <p>
-            Tinjau pengajuan cuti, izin sakit
+            Tinjau pengajuan cuti, izin sakit, izin terlambat
             {DEVICE_BINDING_ENABLED ? ', izin perangkat baru' : ''}, dan ganti password karyawan
           </p>
         </div>
@@ -704,14 +720,26 @@ export default function ApprovalsPage({
                 filteredRequests.map((req) => {
                   const isDevice = req.kind === 'device';
                   const isPassword = req.kind === 'password';
+                  const isLate = req.kind === 'late';
                   const duration =
-                    isDevice || isPassword ? 0 : countDurationDays(req.startDate, req.endDate);
+                    isDevice || isPassword || isLate
+                      ? 0
+                      : countDurationDays(req.startDate, req.endDate);
                   const dateLabel =
                     isDevice || isPassword
                       ? formatShortDateId(req.submittedAt)
-                      : req.startDate === req.endDate
-                        ? formatShortDateId(req.startDate)
-                        : `${formatShortDateId(req.startDate)} – ${formatShortDateId(req.endDate)}`;
+                      : isLate
+                        ? formatShortDateId(req.attendanceDate)
+                        : req.startDate === req.endDate
+                          ? formatShortDateId(req.startDate)
+                          : `${formatShortDateId(req.startDate)} – ${formatShortDateId(req.endDate)}`;
+                  const lateSubmeta = [
+                    req.officeName,
+                    req.shiftLabel,
+                    req.requestedTime ? `${String(req.requestedTime).replace(':', '.')} WITA` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ');
                   const passwordSubmeta =
                     req.status === 'Menunggu'
                       ? 'Menunggu izin HR'
@@ -748,7 +776,9 @@ export default function ApprovalsPage({
                             ? req.requestedDeviceLabel
                             : isPassword
                               ? passwordSubmeta
-                              : `${duration} hari`}
+                              : isLate
+                                ? lateSubmeta || 'Pengajuan terlambat'
+                                : `${duration} hari`}
                         </div>
                       </td>
                       <td data-label="Status">

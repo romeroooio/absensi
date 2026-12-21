@@ -14,14 +14,19 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
   const isSubmitting = Boolean(submittingDecision);
   const isDeviceRequest = request.kind === 'device';
   const isPasswordRequest = request.kind === 'password';
+  const isLateRequest = request.kind === 'late';
   const duration =
-    isDeviceRequest || isPasswordRequest ? 0 : countDurationDays(request.startDate, request.endDate);
+    isDeviceRequest || isPasswordRequest || isLateRequest
+      ? 0
+      : countDurationDays(request.startDate, request.endDate);
   const dateRangeText =
     isDeviceRequest || isPasswordRequest
       ? formatFullDateId(request.submittedAt)
-      : request.startDate === request.endDate
-        ? formatFullDateId(request.startDate)
-        : `${formatShortDateId(request.startDate)} – ${formatShortDateId(request.endDate)}`;
+      : isLateRequest
+        ? formatFullDateId(request.attendanceDate)
+        : request.startDate === request.endDate
+          ? formatFullDateId(request.startDate)
+          : `${formatShortDateId(request.startDate)} – ${formatShortDateId(request.endDate)}`;
 
   const handleApprove = async () => {
     if (isSubmitting) return;
@@ -32,7 +37,9 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
         ? 'Perangkat baru disetujui oleh HR.'
         : isPasswordRequest
           ? 'Izin ganti password disetujui oleh HR (berlaku 24 jam).'
-          : 'Disetujui oleh HR.';
+          : isLateRequest
+            ? 'Izin terlambat disetujui oleh HR (tercatat Terlambat).'
+            : 'Disetujui oleh HR.';
       await onDecision(request.id, 'Disetujui', note.trim() || defaultApproveNote);
     } catch (err) {
       setError(mapUserError(err, 'Gagal menyimpan keputusan. Coba lagi.'));
@@ -73,7 +80,9 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
           ? 'Tinjau Izin Perangkat Baru'
           : isPasswordRequest
             ? 'Tinjau Izin Ganti Password'
-            : 'Tinjau Pengajuan'
+            : isLateRequest
+              ? 'Tinjau Izin Terlambat'
+              : 'Tinjau Pengajuan'
       }
       subtitle={`Diajukan oleh ${request.employeeName} · ${request.division}`}
       footer={
@@ -173,6 +182,34 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
               </span>
             </div>
           </div>
+        ) : isLateRequest ? (
+          <>
+            <div className="form-row-2">
+              <div className="modal-info-card">
+                <span className="modal-info-label">Kantor &amp; Shift</span>
+                <span className="modal-info-value">
+                  {request.officeName || '-'} · {request.shiftLabel || request.shiftCode || '-'}
+                </span>
+              </div>
+
+              <div className="modal-info-card">
+                <span className="modal-info-label">Tanggal &amp; Jam Ajuan</span>
+                <span className="modal-info-value">
+                  {dateRangeText}
+                </span>
+                <div className="modal-info-meta">
+                  Jam pengajuan: {String(request.requestedTime || '-').replace(':', '.')} WITA
+                </div>
+              </div>
+            </div>
+            {request.status === 'Menunggu' && (
+              <p className="modal-info-meta" style={{ margin: 0 }}>
+                Menyetujui pengajuan ini akan otomatis mencatat status{' '}
+                <strong>Terlambat</strong> pada hari tersebut agar karyawan dapat melakukan
+                check-out.
+              </p>
+            )}
+          </>
         ) : (
           <div className="form-row-2">
             <div className="modal-info-card">

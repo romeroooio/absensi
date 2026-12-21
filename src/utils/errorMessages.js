@@ -20,7 +20,7 @@ const RPC_CODE_MESSAGES = {
     'Anda berada di luar area kantor. Mendekat ke area kantor lalu tekan "Perbarui Lokasi". Bila sudah di area kantor, hubungi Manajer/HR.',
   CHECKIN_NOT_OPEN: 'Waktu check-in shift ini belum dibuka. Lihat jam buka pada halaman ini.',
   CHECKIN_CLOSED:
-    'Batas waktu check-in shift ini sudah tutup. Hubungi Manajer/HR bila perlu pencatatan manual.',
+    'Batas waktu check-in shift ini sudah lewat 30 menit. Silakan ajukan Izin Terlambat dari halaman ini agar ditinjau Manajer/HR.',
   CHECKOUT_LOCKED: 'Check-out belum dibuka. Lihat jam tersedia pada halaman ini.',
   ALREADY_CHECKED_IN: 'Anda sudah check-in hari ini. Silakan lanjutkan check-out pada jam yang tersedia.',
   ALREADY_CHECKED_OUT: 'Check-out hari ini sudah tercatat sebelumnya.',
@@ -34,7 +34,7 @@ const RPC_CODE_MESSAGES = {
   MANUAL_RECORD_EXISTS:
     'Absensi hari ini sudah dicatat manual oleh HR, sehingga tidak dapat ditimpa. Hubungi Manajer/HR bila perlu perubahan.',
   NON_ATTENDANCE_RECORD_EXISTS:
-    'Absensi hari ini sudah dicatat HR sebagai izin/sakit/cuti/tidak hadir, sehingga tidak dapat diubah lewat QR. Hubungi Manajer/HR bila ini keliru.',
+    'Absensi hari ini sudah dicatat HR sebagai izin/sakit/cuti/OFF/tidak hadir, sehingga tidak dapat diubah lewat QR. Hubungi Manajer/HR bila ini keliru.',
   LEAVE_OVERLAP:
     'Tanggal pengajuan cuti/izin ini tumpang tindih dengan pengajuan lain yang masih aktif untuk karyawan yang sama.',
   LEAVE_QUOTA_INSUFFICIENT:

@@ -14,6 +14,8 @@ const DEVICE_REQUEST_COLUMNS =
   'id, employee_id, employee_name, division, current_device_label, requested_device_id, requested_device_label, conflict_employee_id, conflict_employee_name, reason, status, decision_note, decided_at, created_at';
 const PASSWORD_REQUEST_COLUMNS =
   'id, user_id, employee_id, employee_name, division, reason, status, decision_note, decided_at, expires_at, used_at, created_at';
+const LATE_REQUEST_COLUMNS =
+  'id, user_id, employee_id, employee_name, division, attendance_date, office_id, office_name, shift_code, shift_label, requested_time, reason, status, decision_note, decided_by, decided_at, created_at';
 
 const ATTENDANCE_PAGE_SIZE = 1000;
 const ATTENDANCE_MAX_PAGES = 10;
@@ -54,6 +56,20 @@ function isMissingPasswordSchemaError(err) {
     code === 'PGRST205' ||
     msg.includes('password_change_requests') ||
     msg.includes('decide_password_change_request')
+  );
+}
+
+function isMissingLateSchemaError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.code || '');
+  return (
+    code === '42P01' ||
+    code === '42703' ||
+    code === '42883' ||
+    code === 'PGRST202' ||
+    code === 'PGRST205' ||
+    msg.includes('late_checkin_requests') ||
+    msg.includes('decide_late_checkin_request')
   );
 }
 
@@ -134,6 +150,33 @@ function mapPasswordChangeRequestFromDb(row) {
     expiresAt: row.expires_at || null,
     usedAt: row.used_at || null,
     submittedAt: row.created_at ? String(row.created_at).slice(0, 10) : '',
+    createdAt: row.created_at || '',
+  };
+}
+
+function mapLateCheckinRequestFromDb(row) {
+  return {
+    id: row.id,
+    kind: 'late',
+    userId: row.user_id,
+    employeeId: row.employee_id,
+    employeeName: row.employee_name,
+    division: row.division || 'Umum',
+    type: 'Izin Terlambat',
+    attendanceDate: row.attendance_date,
+    startDate: row.attendance_date,
+    endDate: row.attendance_date,
+    officeId: row.office_id,
+    officeName: row.office_name || '',
+    shiftCode: row.shift_code,
+    shiftLabel: row.shift_label || '',
+    requestedTime: row.requested_time || '',
+    reason: row.reason || '',
+    status: row.status || 'Menunggu',
+    decisionNote: row.decision_note || '',
+    decidedBy: row.decided_by || null,
+    decidedAt: row.decided_at || null,
+    submittedAt: row.attendance_date || (row.created_at ? String(row.created_at).slice(0, 10) : ''),
     createdAt: row.created_at || '',
   };
 }
@@ -552,6 +595,16 @@ export async function upsertAttendanceRecordToDb(record) {
 
   if (error) throw error;
   return mapAttendanceFromDb(data);
+}
+
+export async function deleteAttendanceRecordFromDb(recordId) {
+  const client = assertClient();
+  const { error } = await client
+    .from('attendance_records')
+    .delete()
+    .eq('id', recordId);
+  if (error) throw error;
+  return recordId;
 }
 
 function toFiniteNumberOrNull(value) {
@@ -1014,6 +1067,117 @@ export async function changeOwnPasswordInDb({
   return mapPasswordChangeRequestFromDb(data.request);
 }
 
+export async function fetchLateCheckinRequests({ employeeId, attendanceDate } = {}) {
+  const client = assertClient();
+  let query = client
+    .from('late_checkin_requests')
+    .select(LATE_REQUEST_COLUMNS)
+    .order('created_at', { ascending: false });
+
+  if (employeeId) {
+    query = query.eq('employee_id', employeeId);
+  }
+  if (attendanceDate) {
+    query = query.eq('attendance_date', attendanceDate);
+  }
+
+  const { data, error } = await query;
+
+  if (error) {
+    if (isMissingLateSchemaError(error)) return [];
+    throw error;
+  }
+
+  return (data || []).map(mapLateCheckinRequestFromDb);
+}
+
+export async function createLateCheckinRequestInDb(payload) {
+  const client = assertClient();
+  const { data: existingPending, error: checkError } = await client
+    .from('late_checkin_requests')
+    .select(LATE_REQUEST_COLUMNS)
+    .eq('employee_id', payload.employeeId)
+    .eq('attendance_date', payload.attendanceDate)
+    .eq('status', 'Menunggu')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (checkError) {
+    if (isMissingLateSchemaError(checkError)) {
+      throw new Error('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
+    }
+    throw checkError;
+  }
+
+  if (existingPending) {
+    return mapLateCheckinRequestFromDb(existingPending);
+  }
+
+  const row = {
+    user_id: payload.userId,
+    employee_id: payload.employeeId,
+    employee_name: payload.employeeName,
+    division: payload.division || 'Umum',
+    attendance_date: payload.attendanceDate,
+    office_id: payload.officeId,
+    office_name: payload.officeName || '',
+    shift_code: payload.shiftCode,
+    shift_label: payload.shiftLabel || '',
+    requested_time: payload.requestedTime,
+    reason: payload.reason,
+    status: 'Menunggu',
+  };
+
+  const { data, error } = await client
+    .from('late_checkin_requests')
+    .insert(row)
+    .select(LATE_REQUEST_COLUMNS)
+    .single();
+
+  if (error) {
+    if (isMissingLateSchemaError(error)) {
+      throw new Error('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
+    }
+    throw mapDuplicatePendingError(
+      error,
+      'Sudah ada pengajuan izin terlambat yang masih Menunggu untuk hari ini. Tunggu keputusan Manajer/HR terlebih dahulu.'
+    );
+  }
+
+  return mapLateCheckinRequestFromDb(data);
+}
+
+export async function decideLateCheckinRequestInDb({
+  requestId,
+  nextStatus,
+  decisionNote,
+}) {
+  const client = assertClient();
+  const { data, error } = await client.rpc('decide_late_checkin_request', {
+    p_request_id: requestId,
+    p_decision: nextStatus,
+    p_note: decisionNote || '',
+  });
+
+  if (error) {
+    throw mapDecisionRpcError(
+      error,
+      'Gagal memperbarui izin terlambat. Silakan coba lagi.'
+    );
+  }
+  if (!data?.request) {
+    throw new Error('Respons persetujuan izin terlambat dari server tidak valid.');
+  }
+
+  return {
+    request: mapLateCheckinRequestFromDb(data.request),
+    attendanceRecord: data.attendance_record
+      ? mapAttendanceFromDb(data.attendance_record)
+      : null,
+  };
+}
+
 function buildRealtimeEvent(payload, mapper) {
   return {
     eventType: payload?.eventType || '',
@@ -1028,6 +1192,7 @@ export function subscribeToWorkspaceChanges({
   onRequestsChange,
   onDeviceRequestsChange,
   onPasswordRequestsChange,
+  onLateRequestsChange,
 }) {
   const client = assertClient();
   const channel = client
@@ -1058,6 +1223,12 @@ export function subscribeToWorkspaceChanges({
       { event: '*', schema: 'public', table: 'password_change_requests' },
       (payload) =>
         onPasswordRequestsChange?.(buildRealtimeEvent(payload, mapPasswordChangeRequestFromDb))
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'late_checkin_requests' },
+      (payload) =>
+        onLateRequestsChange?.(buildRealtimeEvent(payload, mapLateCheckinRequestFromDb))
     )
     .subscribe();
 

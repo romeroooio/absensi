@@ -1,7 +1,7 @@
 import { getWitaParts } from '../../services/attendanceService.js';
 
 export const CHECKIN_OPEN_BEFORE_MINUTES = 10;
-export const CHECKIN_CLOSE_AFTER_MINUTES = 60;
+export const CHECKIN_CLOSE_AFTER_MINUTES = 30;
 export const LATE_GRACE_MINUTES = 30;
 export const CHECKOUT_EARLY_TOLERANCE_MINUTES = 20;
 
@@ -200,7 +200,7 @@ export function getCheckInAvailability(
       reason: 'closed',
       openTime,
       closeTime,
-      message: `Batas waktu check-in shift ini sudah tutup pukul ${closeDisplay} (maksimal 1 jam setelah jam mulai). Hubungi Manajer/HR bila perlu pencatatan manual.`,
+      message: `Check-in shift ${shift.label} ditutup pukul ${closeDisplay} (maksimal ${CHECKIN_CLOSE_AFTER_MINUTES} menit setelah jam mulai). Ajukan Izin Terlambat untuk persetujuan HR.`,
     };
   }
 

@@ -4,6 +4,7 @@ import {
   formatShortDateId,
   getEmployeeDayStatus,
   getRecapPeriodDays,
+  getWitaParts,
 } from '../../services/attendanceService.js';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import {
@@ -28,6 +29,21 @@ const SHIFT_NAME_BY_CODE = {
 const OFFICE_NAME_BY_ID = new Map(OFFICE_LIST.map((office) => [office.id, office.name]));
 
 const HIDDEN_MOBILE_STATUS_CODES = new Set(['off', 'leave', 'sick', 'absent']);
+
+const MATRIX_QUICK_STATUS_OPTIONS = [
+  { value: 'Hadir', code: 'present', label: 'Hadir' },
+  { value: 'Terlambat', code: 'late', label: 'Terlambat' },
+  { value: 'OFF', code: 'off', label: 'OFF' },
+  { value: 'Cuti', code: 'leave', label: 'Cuti' },
+  { value: 'Sakit', code: 'sick', label: 'Sakit' },
+  { value: 'Izin', code: 'leave', label: 'Izin' },
+  { value: 'Tidak Hadir', code: 'absent', label: 'Tidak Hadir' },
+];
+
+function getCurrentWitaHHMM() {
+  const { hour, minute } = getWitaParts(new Date());
+  return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
 
 function formatMobileShift(record) {
   const code = String(record?.shiftId || '').trim().toLowerCase();
@@ -315,6 +331,10 @@ export default function AttendanceMatrix({
   // Badge anomaly hanya untuk dashboard Manajer/HR; default mati agar tidak
   // pernah terekspos di dashboard karyawan.
   showAnomalyIndicators = false,
+  // Edit status sel langsung dari matriks khusus Manajer/HR; default mati.
+  canEditCells = false,
+  onQuickUpdateAttendance,
+  onQuickDeleteAttendance,
 }) {
   const days = useMemo(() => getRecapPeriodDays(periodStartDate), [periodStartDate]);
   const firstDay = days[0];
@@ -335,8 +355,46 @@ export default function AttendanceMatrix({
   );
   const [selectedMobileOfficeId, setSelectedMobileOfficeId] = useState('all');
   const [isOfficeMenuOpen, setIsOfficeMenuOpen] = useState(false);
+  const [openCellMenu, setOpenCellMenu] = useState(null);
+  const [savingCellKey, setSavingCellKey] = useState('');
   const officeMenuRef = useRef(null);
+  const cellMenuRef = useRef(null);
   const todayDayNum = Number(todayIso?.slice(-2)) || '';
+
+  useEffect(() => {
+    if (!openCellMenu) return undefined;
+    const handlePointerDown = (event) => {
+      if (cellMenuRef.current?.contains(event.target)) return;
+      if (
+        event.target?.closest?.('.matrix-cell-trigger') ||
+        event.target?.closest?.('.matrix-mobile-status-btn')
+      ) {
+        return;
+      }
+      setOpenCellMenu(null);
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setOpenCellMenu(null);
+      }
+    };
+    const handleScrollOrResize = () => {
+      setOpenCellMenu(null);
+    };
+    const wrapperEl = wrapperRef.current;
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('resize', handleScrollOrResize);
+    window.addEventListener('scroll', handleScrollOrResize, true);
+    wrapperEl?.addEventListener('scroll', handleScrollOrResize);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', handleScrollOrResize);
+      window.removeEventListener('scroll', handleScrollOrResize, true);
+      wrapperEl?.removeEventListener('scroll', handleScrollOrResize);
+    };
+  }, [openCellMenu]);
 
   useEffect(() => {
     if (!isOfficeMenuOpen) return undefined;
@@ -361,6 +419,101 @@ export default function AttendanceMatrix({
   const recordByEmployeeDate = new Map(
     (attendanceRecords || []).map((record) => [`${record.employeeId}|${record.date}`, record])
   );
+
+  const openMenuForCell = (event, emp, iso, statusCode) => {
+    if (!canEditCells || !onQuickUpdateAttendance) return;
+    const cellKey = `${emp.id}|${iso}`;
+    if (openCellMenu && `${openCellMenu.emp.id}|${openCellMenu.iso}` === cellKey) {
+      setOpenCellMenu(null);
+      return;
+    }
+    const rect = event.currentTarget.getBoundingClientRect();
+    const menuWidth = 196;
+    const estimatedHeight = 336;
+    const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const openUpward =
+      rect.bottom + estimatedHeight > viewportH && rect.top > estimatedHeight;
+    const top = openUpward
+      ? Math.max(8, rect.top - estimatedHeight - 4)
+      : Math.min(rect.bottom + 4, Math.max(8, viewportH - estimatedHeight - 8));
+    const left = Math.min(
+      Math.max(12, rect.left + (rect.width - menuWidth) / 2),
+      Math.max(12, viewportW - menuWidth - 12)
+    );
+    const record = recordByEmployeeDate.get(cellKey) || null;
+    setOpenCellMenu({ emp, iso, record, currentStatusCode: statusCode, top, left });
+  };
+
+  const handleSelectCellStatus = async (optionValue) => {
+    if (!openCellMenu || !onQuickUpdateAttendance || savingCellKey) return;
+    const { emp, iso, record } = openCellMenu;
+    const cellKey = `${emp.id}|${iso}`;
+    const isAttendanceStatus = optionValue === 'Hadir' || optionValue === 'Terlambat';
+    const defaultTime = iso === todayIso ? getCurrentWitaHHMM() : '08:00';
+    const existingTime = record?.checkInTime || record?.time || null;
+    const resolvedOfficeId = record?.officeId || emp?.officeId || null;
+    const resolvedOfficeName =
+      record?.office || OFFICE_NAME_BY_ID.get(resolvedOfficeId) || '';
+
+    const payload = isAttendanceStatus
+      ? {
+          id: record?.id || `att-${emp.id}-${iso}`,
+          employeeId: emp.id,
+          employeeName: emp.name,
+          date: iso,
+          status: optionValue,
+          checkInTime: existingTime || defaultTime,
+          time: existingTime || defaultTime,
+          checkOutTime: record?.checkOutTime ?? null,
+          officeId: resolvedOfficeId,
+          office: resolvedOfficeName,
+          shiftId: record?.shiftId || null,
+          shiftLabel: record?.shiftLabel || '',
+          note: record?.note || '',
+          source: 'manual',
+        }
+      : {
+          id: record?.id || `att-${emp.id}-${iso}`,
+          employeeId: emp.id,
+          employeeName: emp.name,
+          date: iso,
+          status: optionValue,
+          checkInTime: null,
+          time: '',
+          checkOutTime: null,
+          officeId: null,
+          office: '',
+          shiftId: null,
+          shiftLabel: '',
+          note: record?.note || '',
+          source: 'manual',
+        };
+
+    setSavingCellKey(cellKey);
+    try {
+      await onQuickUpdateAttendance(payload);
+      setOpenCellMenu(null);
+    } catch {
+      // Toast error ditangani oleh handler di App.jsx
+    } finally {
+      setSavingCellKey('');
+    }
+  };
+
+  const handleResetCell = async () => {
+    if (!openCellMenu?.record?.id || !onQuickDeleteAttendance || savingCellKey) return;
+    const cellKey = `${openCellMenu.emp.id}|${openCellMenu.iso}`;
+    setSavingCellKey(cellKey);
+    try {
+      await onQuickDeleteAttendance(openCellMenu.record);
+      setOpenCellMenu(null);
+    } catch {
+      // Toast error ditangani oleh handler di App.jsx
+    } finally {
+      setSavingCellKey('');
+    }
+  };
 
   // Indikator Fase 1 hanya untuk severity high/medium; info (mis. Tanpa GPS)
   // sengaja tidak ditandai di sel agar matriks tetap tenang.
@@ -789,7 +942,36 @@ export default function AttendanceMatrix({
                         </div>
                       </div>
                       <div className="matrix-mobile-status-slot">
-                        {isQuietEmpty ? (
+                        {canEditCells && onQuickUpdateAttendance ? (
+                          <button
+                            type="button"
+                            className={`matrix-mobile-status-btn${
+                              openCellMenu &&
+                              openCellMenu.emp.id === emp.id &&
+                              openCellMenu.iso === activeMobileIso
+                                ? ' is-open'
+                                : ''
+                            }`}
+                            aria-haspopup="menu"
+                            aria-expanded={Boolean(
+                              openCellMenu &&
+                                openCellMenu.emp.id === emp.id &&
+                                openCellMenu.iso === activeMobileIso
+                            )}
+                            title={`Ubah status ${emp.name}`}
+                            onClick={(event) =>
+                              openMenuForCell(event, emp, activeMobileIso, status.code)
+                            }
+                          >
+                            {isQuietEmpty ? (
+                              <span className="matrix-empty-dash" aria-label={status.label}>
+                                —
+                              </span>
+                            ) : (
+                              <StatusBadge status={status.code} text={status.label} />
+                            )}
+                          </button>
+                        ) : isQuietEmpty ? (
                           <span
                             className="matrix-empty-dash"
                             title={status.label}
@@ -883,29 +1065,56 @@ export default function AttendanceMatrix({
                       !isQuietEmpty && status.code !== 'not-yet'
                         ? `matrix-td--${status.code}`
                         : '';
-                    const tdClassName = [isToday ? 'is-today' : '', cellTintClass]
+                    const isMenuOpen = Boolean(
+                      openCellMenu &&
+                        openCellMenu.emp.id === emp.id &&
+                        openCellMenu.iso === day.iso
+                    );
+                    const isSavingCell = savingCellKey === `${emp.id}|${day.iso}`;
+                    const cellContent = isQuietEmpty ? (
+                      <span
+                        className="matrix-empty-dash"
+                        title={status.label}
+                        aria-label={status.label}
+                      >
+                        —
+                      </span>
+                    ) : (
+                      <span
+                        className={`matrix-cell-label${
+                          status.code === 'not-yet' ? ' matrix-cell-label--not-yet' : ''
+                        }`}
+                      >
+                        <StatusDoodleIcon code={status.code} />
+                        <span>{status.label}</span>
+                        <AnomalyFlagIndicator anomaly={anomaly} />
+                      </span>
+                    );
+                    const tdClassName = [
+                      isToday ? 'is-today' : '',
+                      cellTintClass,
+                      canEditCells ? 'matrix-td--editable' : '',
+                    ]
                       .filter(Boolean)
                       .join(' ');
                     return (
                       <td key={day.iso} className={tdClassName}>
-                        {isQuietEmpty ? (
-                          <span
-                            className="matrix-empty-dash"
-                            title={status.label}
-                            aria-label={status.label}
-                          >
-                            —
-                          </span>
-                        ) : (
-                          <span
-                            className={`matrix-cell-label${
-                              status.code === 'not-yet' ? ' matrix-cell-label--not-yet' : ''
+                        {canEditCells && onQuickUpdateAttendance ? (
+                          <button
+                            type="button"
+                            className={`matrix-cell-trigger${isMenuOpen ? ' is-open' : ''}${
+                              isSavingCell ? ' is-saving' : ''
                             }`}
+                            aria-haspopup="menu"
+                            aria-expanded={isMenuOpen}
+                            title={`Klik untuk ubah status ${emp.name} (${formatShortDateId(day.iso)})`}
+                            disabled={isSavingCell}
+                            onClick={(event) => openMenuForCell(event, emp, day.iso, status.code)}
                           >
-                            <StatusDoodleIcon code={status.code} />
-                            <span>{status.label}</span>
-                            <AnomalyFlagIndicator anomaly={anomaly} />
-                          </span>
+                            {cellContent}
+                          </button>
+                        ) : (
+                          cellContent
                         )}
                       </td>
                     );
@@ -958,6 +1167,66 @@ export default function AttendanceMatrix({
           <span>Belum dicatat / Terjadwal</span>
         </span>
       </div>
+
+      {openCellMenu && (
+        <div
+          ref={cellMenuRef}
+          className="matrix-cell-menu"
+          role="menu"
+          aria-label={`Ubah status ${openCellMenu.emp.name} tanggal ${formatShortDateId(openCellMenu.iso)}`}
+          style={{ top: `${openCellMenu.top}px`, left: `${openCellMenu.left}px` }}
+        >
+          <div className="matrix-cell-menu-header">
+            <strong title={openCellMenu.emp.name}>{openCellMenu.emp.name}</strong>
+            <span>{formatFullDateId(openCellMenu.iso)}</span>
+          </div>
+          <div className="matrix-cell-menu-list">
+            {MATRIX_QUICK_STATUS_OPTIONS.map((option) => {
+              const isCurrent = openCellMenu.record?.status === option.value;
+              const isBusy =
+                savingCellKey === `${openCellMenu.emp.id}|${openCellMenu.iso}`;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isCurrent}
+                  className={`matrix-cell-menu-item${isCurrent ? ' is-active' : ''}`}
+                  disabled={isBusy}
+                  onClick={() => handleSelectCellStatus(option.value)}
+                >
+                  <span
+                    className={`matrix-cell-menu-dot matrix-legend-swatch--${option.code}`}
+                    aria-hidden="true"
+                  />
+                  <span>{option.label}</span>
+                  {isCurrent && (
+                    <span className="matrix-cell-menu-check" aria-hidden="true">
+                      ✓
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          <div className="matrix-cell-menu-divider" />
+          <button
+            type="button"
+            role="menuitem"
+            className="matrix-cell-menu-item matrix-cell-menu-item--danger"
+            disabled={
+              !openCellMenu.record?.id ||
+              !onQuickDeleteAttendance ||
+              savingCellKey === `${openCellMenu.emp.id}|${openCellMenu.iso}`
+            }
+            onClick={handleResetCell}
+          >
+            <span>
+              {openCellMenu.record?.id ? 'Hapus / Reset' : 'Sudah Default'}
+            </span>
+          </button>
+        </div>
+      )}
     </section>
   );
 }

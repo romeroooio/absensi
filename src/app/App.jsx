@@ -5,14 +5,18 @@ import {
   changeOwnPasswordInDb,
   createDeviceChangeRequestInDb,
   createEmployeeWithAccountInDb,
+  createLateCheckinRequestInDb,
   createLeaveRequestInDb,
   createPasswordChangeRequestInDb,
   decideDeviceChangeRequestInDb,
+  decideLateCheckinRequestInDb,
   decideLeaveRequestInDb,
   decidePasswordChangeRequestInDb,
+  deleteAttendanceRecordFromDb,
   fetchAttendanceRecords,
   fetchDeviceChangeRequests,
   fetchEmployees,
+  fetchLateCheckinRequests,
   fetchLeaveRequests,
   fetchOfficesAndShifts,
   fetchPasswordChangeRequests,
@@ -142,6 +146,7 @@ function scopeEmployeeWorkspace(profile, data) {
     requests: scopeEmployeeRows(profile, data.requests, 'employeeId'),
     deviceRequests: scopeEmployeeRows(profile, data.deviceRequests, 'employeeId'),
     passwordRequests: scopeEmployeeRows(profile, data.passwordRequests, 'employeeId'),
+    lateRequests: scopeEmployeeRows(profile, data.lateRequests, 'employeeId'),
   };
 }
 
@@ -171,6 +176,7 @@ export default function App() {
   const [requests, setRequests] = useState([]);
   const [deviceRequests, setDeviceRequests] = useState([]);
   const [passwordRequests, setPasswordRequests] = useState([]);
+  const [lateRequests, setLateRequests] = useState([]);
   const [dataLoading, setDataLoading] = useState(false);
   const [dataError, setDataError] = useState('');
   const [attendanceTruncated, setAttendanceTruncated] = useState(false);
@@ -277,20 +283,24 @@ export default function App() {
       loadedAttendancePeriodsRef.current.clear();
       loadingAttendancePeriodsRef.current.clear();
 
-      const [dbEmployees, dbAttendance, dbDeviceRequests, dbCatalog] = await Promise.all([
-        empId ? fetchEmployees({ employeeId: empId }) : Promise.resolve([]),
-        empId
-          ? fetchAttendanceRecords({
-              startDate: todayIso,
-              endDate: todayIso,
-              employeeId: empId,
-              includeTelemetry: false,
-              onTruncated: () => setAttendanceTruncated(true),
-            })
-          : Promise.resolve([]),
-        empId ? fetchDeviceChangeRequests({ employeeId: empId }) : Promise.resolve([]),
-        needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
-      ]);
+      const [dbEmployees, dbAttendance, dbDeviceRequests, dbLateRequests, dbCatalog] =
+        await Promise.all([
+          empId ? fetchEmployees({ employeeId: empId }) : Promise.resolve([]),
+          empId
+            ? fetchAttendanceRecords({
+                startDate: todayIso,
+                endDate: todayIso,
+                employeeId: empId,
+                includeTelemetry: false,
+                onTruncated: () => setAttendanceTruncated(true),
+              })
+            : Promise.resolve([]),
+          empId ? fetchDeviceChangeRequests({ employeeId: empId }) : Promise.resolve([]),
+          empId
+            ? fetchLateCheckinRequests({ employeeId: empId, attendanceDate: todayIso })
+            : Promise.resolve([]),
+          needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
+        ]);
 
       setEmployees(dbEmployees);
       attendanceRecordsRef.current = dbAttendance;
@@ -298,6 +308,7 @@ export default function App() {
       setRequests([]);
       setDeviceRequests(dbDeviceRequests);
       setPasswordRequests([]);
+      setLateRequests(dbLateRequests);
       if (dbCatalog) {
         if (dbCatalog.offices.length > 0) setOffices(dbCatalog.offices);
         setOfficeShifts(dbCatalog.shifts);
@@ -334,6 +345,7 @@ export default function App() {
           dbRequests,
           dbDeviceRequests,
           dbPasswordRequests,
+          dbLateRequests,
           dbCatalog,
         ] = await Promise.all([
           fetchEmployees({ employeeId: scopedEmployeeId }),
@@ -349,6 +361,7 @@ export default function App() {
           fetchLeaveRequests({ employeeId: scopedEmployeeId }),
           fetchDeviceChangeRequests({ employeeId: scopedEmployeeId }),
           fetchPasswordChangeRequests({ employeeId: scopedEmployeeId }),
+          fetchLateCheckinRequests({ employeeId: scopedEmployeeId }),
           needsCatalog ? fetchOfficesAndShifts() : Promise.resolve(null),
         ]);
 
@@ -358,6 +371,7 @@ export default function App() {
           requests: dbRequests,
           deviceRequests: dbDeviceRequests,
           passwordRequests: dbPasswordRequests,
+          lateRequests: dbLateRequests,
         });
 
         setEmployees(scoped.employees);
@@ -367,6 +381,7 @@ export default function App() {
         setRequests(scoped.requests);
         setDeviceRequests(scoped.deviceRequests);
         setPasswordRequests(scoped.passwordRequests);
+        setLateRequests(scoped.lateRequests);
         if (dbCatalog) {
           if (dbCatalog.offices.length > 0) setOffices(dbCatalog.offices);
           setOfficeShifts(dbCatalog.shifts);
@@ -474,6 +489,7 @@ export default function App() {
       setRequests([]);
       setDeviceRequests([]);
       setPasswordRequests([]);
+      setLateRequests([]);
       setProfileLoading(false);
       setProfileLoadedForUserId(null);
       setWorkspaceLoadedKey(null);
@@ -655,6 +671,27 @@ export default function App() {
           )
         );
       },
+      onLateRequestsChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setLateRequests((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          if (!belongsToScopedEmployee(userProfileRef.current, event.record, 'employeeId')) return;
+          setLateRequests((prev) => upsertByIdSortedDesc(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('late_checkin_requests', () =>
+          fetchLateCheckinRequests({
+            employeeId:
+              userProfileRef.current?.role === 'employee'
+                ? userProfileRef.current.employeeId
+                : undefined,
+          }).then((rows) =>
+            setLateRequests(scopeEmployeeRows(userProfileRef.current, rows, 'employeeId'))
+          )
+        );
+      },
     });
 
     return () => {
@@ -760,6 +797,19 @@ export default function App() {
       showToast(`Absensi ${saved.employeeName} (${saved.status}) berhasil disimpan.`);
     } catch (err) {
       const mapped = toMappedError(err, 'Gagal menyimpan catatan absensi. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
+    }
+  };
+
+  const handleDeleteAttendance = async (record) => {
+    if (!record?.id) return;
+    try {
+      await deleteAttendanceRecordFromDb(record.id);
+      setAttendanceRecords((prev) => removeById(prev, record.id));
+      showToast(`Catatan absensi ${record.employeeName || ''} berhasil direset.`);
+    } catch (err) {
+      const mapped = toMappedError(err, 'Gagal mereset catatan absensi. Coba lagi.');
       showToast(mapped.message, 'error');
       throw mapped;
     }
@@ -928,6 +978,42 @@ export default function App() {
     }
   };
 
+  const handleCreateLateCheckinRequest = async (payload) => {
+    try {
+      const created = await createLateCheckinRequestInDb(payload);
+      setLateRequests((prev) => upsertByIdSortedDesc(prev, created));
+      showToast('Pengajuan izin terlambat dikirim ke Manajer/HR.');
+      return created;
+    } catch (err) {
+      const mapped = toMappedError(err, 'Gagal mengirim izin terlambat. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
+    }
+  };
+
+  const handleLateRequestDecision = async (requestId, nextStatus, decisionNote) => {
+    try {
+      const { request: updatedReq, attendanceRecord } = await decideLateCheckinRequestInDb({
+        requestId,
+        nextStatus,
+        decisionNote,
+      });
+      setLateRequests((prev) => prev.map((req) => (req.id === requestId ? updatedReq : req)));
+      if (attendanceRecord) {
+        setAttendanceRecords((prev) => upsertAttendanceRow(prev, attendanceRecord));
+      }
+      showToast(
+        nextStatus === 'Disetujui'
+          ? 'Izin terlambat disetujui & tercatat Terlambat.'
+          : 'Izin terlambat ditolak.'
+      );
+    } catch (err) {
+      const mapped = toMappedError(err, 'Gagal memperbarui izin terlambat. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
+    }
+  };
+
   const handleChangeOwnPassword = async ({ requestId, currentPassword, newPassword }) => {
     const email = session?.user?.email || currentEmployee?.email || '';
     try {
@@ -1059,11 +1145,13 @@ export default function App() {
         officeShifts={officeShifts}
         attendanceRecords={attendanceRecords}
         deviceRequests={deviceRequests}
+        lateRequests={lateRequests}
         onLogin={handleLogin}
         authSubmitting={authSubmitting}
         authError={authError}
         onVerifyDevice={handleVerifyOrRegisterDevice}
         onSubmitDeviceRequest={handleCreateDeviceChangeRequest}
+        onSubmitLateRequest={handleCreateLateCheckinRequest}
         onCheckIn={handleQrCheckIn}
         onCheckOut={handleQrCheckOut}
         onOpenDashboard={() => {
@@ -1171,7 +1259,8 @@ export default function App() {
     (DEVICE_BINDING_ENABLED
       ? deviceRequests.filter((r) => r.status === 'Menunggu').length
       : 0) +
-    passwordRequests.filter((r) => r.status === 'Menunggu').length;
+    passwordRequests.filter((r) => r.status === 'Menunggu').length +
+    lateRequests.filter((r) => r.status === 'Menunggu').length;
   const effectiveActivePage =
     !isManager && activePage !== 'dashboard' && activePage !== 'my-profile'
       ? 'dashboard'
@@ -1287,6 +1376,7 @@ export default function App() {
                     requests={requests}
                     hasDataError={Boolean(dataError)}
                     onSaveAttendance={handleSaveAttendance}
+                    onDeleteAttendance={handleDeleteAttendance}
                     onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   />
                 </Suspense>
@@ -1315,12 +1405,14 @@ export default function App() {
                     requests={requests}
                     deviceRequests={deviceRequests}
                     passwordRequests={passwordRequests}
+                    lateRequests={lateRequests}
                     employees={employees}
                     attendanceRecords={attendanceRecords}
                     offices={offices}
                     onDecision={handleApprovalDecision}
                     onDeviceDecision={handleDeviceRequestDecision}
                     onPasswordDecision={handlePasswordRequestDecision}
+                    onLateDecision={handleLateRequestDecision}
                     onSaveEmployee={handleSaveEmployee}
                     onUpdateOfficeLocation={handleUpdateOfficeLocation}
                     onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}

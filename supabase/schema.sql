@@ -95,7 +95,7 @@ create table if not exists public.attendance_records (
   employee_id uuid not null references public.employees(id) on delete cascade,
   employee_name text not null,
   attendance_date date not null,
-  status text not null check (status in ('Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Tidak Hadir')),
+  status text not null check (status in ('Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Tidak Hadir', 'OFF')),
   check_in_time text,
   check_out_time text,
   office_id text references public.offices(id) on delete set null,
@@ -813,7 +813,7 @@ begin
     v_start_min := extract(hour from v_shift.start_time)::integer * 60
       + extract(minute from v_shift.start_time)::integer;
     v_open_min := greatest(0, v_start_min - 10);
-    v_close_min := least(1439, v_start_min + 60);
+    v_close_min := least(1439, v_start_min + 30);
     v_open_time := to_char(make_time(v_open_min / 60, v_open_min % 60, 0), 'HH24:MI');
     v_close_time := to_char(make_time(v_close_min / 60, v_close_min % 60, 0), 'HH24:MI');
 
@@ -822,7 +822,7 @@ begin
         v_open_time;
     end if;
     if v_minutes > v_close_min then
-      raise exception 'CHECKIN_CLOSED: Batas waktu check-in shift ini sudah tutup pukul %.',
+      raise exception 'CHECKIN_CLOSED: Batas waktu check-in shift ini sudah tutup pukul % (maksimal 30 menit setelah jam mulai). Silakan ajukan Izin Terlambat untuk persetujuan Manajer/HR.',
         v_close_time;
     end if;
 
@@ -833,11 +833,11 @@ begin
     for update;
 
     -- F10: jangan timpa record manual HR. Status non-kehadiran ditolak lebih dulu agar
-    -- record Izin/Sakit/Cuti/Tidak Hadir (termasuk data lama yang terlanjur punya
+    -- record Izin/Sakit/Cuti/Tidak Hadir/OFF (termasuk data lama yang terlanjur punya
     -- check_in_time) tidak tertimpa INSERT ... ON CONFLICT di bawah.
     if found
        and v_existing.source = 'manual'
-       and v_existing.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir') then
+       and v_existing.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir', 'OFF') then
       raise exception 'NON_ATTENDANCE_RECORD_EXISTS: Absensi hari ini sudah dicatat HR sebagai %. Check-in QR tidak dapat dilakukan; hubungi Manajer/HR bila perlu perubahan.',
         v_existing.status;
     end if;
@@ -852,7 +852,7 @@ begin
         v_existing.status;
     end if;
 
-    v_status := case when v_minutes > (v_start_min + 30) then 'Terlambat' else 'Hadir' end;
+    v_status := 'Hadir';
 
     -- Flag Fase 1 (flag-only, tidak pernah memblokir check-in):
     -- kantor tanpa GPS terkonfigurasi, atau perangkat yang sama sudah dipakai
@@ -958,7 +958,7 @@ begin
     -- check_in_time fiktif) tidak boleh di-check-out lewat QR.
     if found
        and v_existing.source = 'manual'
-       and v_existing.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir') then
+       and v_existing.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir', 'OFF') then
       raise exception 'NON_ATTENDANCE_RECORD_EXISTS: Absensi hari ini sudah dicatat HR sebagai %. Check-out QR tidak dapat dilakukan; hubungi Manajer/HR bila perlu perubahan.',
         v_existing.status;
     end if;
@@ -1400,6 +1400,190 @@ $$;
 revoke all on function public.decide_password_change_request(uuid, text, text) from public, anon;
 grant execute on function public.decide_password_change_request(uuid, text, text) to authenticated;
 
+-- 20261230: Tabel pengajuan izin terlambat & RPC atomik persetujuan HR.
+create table if not exists public.late_checkin_requests (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  employee_id uuid not null references public.employees(id) on delete cascade,
+  employee_name text not null,
+  division text not null default 'Umum',
+  attendance_date date not null,
+  office_id text not null references public.offices(id) on delete restrict,
+  office_name text not null,
+  shift_code text not null check (shift_code in ('pagi', 'mid', 'sore', 'pagi-sore')),
+  shift_label text not null,
+  requested_time text not null,
+  reason text not null,
+  status text not null default 'Menunggu' check (status in ('Menunggu', 'Disetujui', 'Ditolak')),
+  decision_note text not null default '',
+  decided_by uuid references auth.users(id) on delete set null,
+  decided_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_late_checkin_requests_employee
+  on public.late_checkin_requests (employee_id, attendance_date desc);
+
+create index if not exists idx_late_checkin_requests_status_created
+  on public.late_checkin_requests (status, created_at desc);
+
+create unique index if not exists uq_late_checkin_requests_one_pending_per_day
+  on public.late_checkin_requests (employee_id, attendance_date)
+  where status = 'Menunggu';
+
+alter table public.late_checkin_requests enable row level security;
+
+grant select, insert, update, delete on public.late_checkin_requests to authenticated, service_role;
+
+drop policy if exists "late_checkin_select_authenticated" on public.late_checkin_requests;
+create policy "late_checkin_select_authenticated"
+  on public.late_checkin_requests for select
+  to authenticated
+  using (private.is_manager() or employee_id = private.current_employee_id());
+
+drop policy if exists "late_checkin_insert_authenticated" on public.late_checkin_requests;
+create policy "late_checkin_insert_authenticated"
+  on public.late_checkin_requests for insert
+  to authenticated
+  with check (
+    private.is_manager()
+    or (
+      employee_id = private.current_employee_id()
+      and user_id = (select auth.uid())
+      and status = 'Menunggu'
+    )
+  );
+
+drop policy if exists "late_checkin_update_manager" on public.late_checkin_requests;
+create policy "late_checkin_update_manager"
+  on public.late_checkin_requests for update
+  to authenticated
+  using (private.is_manager())
+  with check (private.is_manager());
+
+drop policy if exists "late_checkin_delete_manager" on public.late_checkin_requests;
+create policy "late_checkin_delete_manager"
+  on public.late_checkin_requests for delete
+  to authenticated
+  using (private.is_manager());
+
+create or replace function public.decide_late_checkin_request(
+  p_request_id uuid,
+  p_decision text,
+  p_note text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_request public.late_checkin_requests%rowtype;
+  v_updated public.late_checkin_requests%rowtype;
+  v_existing public.attendance_records%rowtype;
+  v_record public.attendance_records%rowtype;
+  v_emp_name text;
+begin
+  if not private.is_manager() then
+    raise exception 'FORBIDDEN: Hanya Manajer/HR yang dapat memutuskan pengajuan izin terlambat.';
+  end if;
+
+  if p_decision is null or p_decision not in ('Disetujui', 'Ditolak') then
+    raise exception 'DECISION_INVALID: Keputusan harus Disetujui atau Ditolak.';
+  end if;
+
+  select * into v_request
+  from public.late_checkin_requests
+  where id = p_request_id
+  for update;
+
+  if not found then
+    raise exception 'REQUEST_NOT_FOUND: Pengajuan izin terlambat tidak ditemukan.';
+  end if;
+
+  if v_request.status <> 'Menunggu' then
+    raise exception 'REQUEST_ALREADY_DECIDED: Pengajuan izin terlambat ini sudah diputuskan sebelumnya.';
+  end if;
+
+  if p_decision = 'Disetujui' then
+    select name into v_emp_name
+    from public.employees
+    where id = v_request.employee_id;
+
+    v_emp_name := coalesce(nullif(btrim(coalesce(v_emp_name, '')), ''), v_request.employee_name);
+
+    select * into v_existing
+    from public.attendance_records
+    where employee_id = v_request.employee_id
+      and attendance_date = v_request.attendance_date
+    for update;
+
+    if found and v_existing.check_in_time is not null then
+      raise exception 'ALREADY_CHECKED_IN: Karyawan sudah memiliki catatan check-in pada tanggal tersebut.';
+    end if;
+
+    insert into public.attendance_records (
+      employee_id,
+      employee_name,
+      attendance_date,
+      status,
+      check_in_time,
+      check_out_time,
+      office_id,
+      office_name,
+      shift_code,
+      shift_label,
+      source,
+      note
+    ) values (
+      v_request.employee_id,
+      v_emp_name,
+      v_request.attendance_date,
+      'Terlambat',
+      v_request.requested_time,
+      null,
+      v_request.office_id,
+      v_request.office_name,
+      v_request.shift_code,
+      v_request.shift_label,
+      'manual',
+      'Izin terlambat disetujui HR: ' || left(btrim(coalesce(v_request.reason, '')), 180)
+    )
+    on conflict (employee_id, attendance_date) do update
+    set
+      employee_name = excluded.employee_name,
+      status = 'Terlambat',
+      check_in_time = excluded.check_in_time,
+      check_out_time = null,
+      office_id = excluded.office_id,
+      office_name = excluded.office_name,
+      shift_code = excluded.shift_code,
+      shift_label = excluded.shift_label,
+      source = 'manual',
+      note = excluded.note,
+      updated_at = now()
+    returning * into v_record;
+  end if;
+
+  update public.late_checkin_requests
+  set
+    status = p_decision,
+    decision_note = coalesce(p_note, ''),
+    decided_by = auth.uid(),
+    decided_at = now()
+  where id = p_request_id
+  returning * into v_updated;
+
+  return jsonb_build_object(
+    'request', to_jsonb(v_updated),
+    'attendance_record', case when v_record.id is not null then to_jsonb(v_record) else null end
+  );
+end;
+$$;
+
+revoke all on function public.decide_late_checkin_request(uuid, text, text) from public, anon;
+grant execute on function public.decide_late_checkin_request(uuid, text, text) to authenticated;
+
 -- Seed 6 kantor resmi sesuai docs/ABSENSI_CHECKIN_CHECKOUT.md
 insert into public.offices (id, name) values
   ('tanah-lot-1', 'Tanah Lot 1'),
@@ -1437,7 +1621,7 @@ set
 -- Aktifkan Realtime untuk sinkronisasi otomatis lintas perangkat
 do $$
 begin
-  alter publication supabase_realtime add table public.employees, public.attendance_records, public.leave_requests, public.device_change_requests, public.password_change_requests;
+  alter publication supabase_realtime add table public.employees, public.attendance_records, public.leave_requests, public.device_change_requests, public.password_change_requests, public.late_checkin_requests;
 exception
   when duplicate_object then null;
 end $$;

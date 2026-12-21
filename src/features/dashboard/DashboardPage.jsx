@@ -23,6 +23,7 @@ export default function DashboardPage({
   requests,
   hasDataError = false,
   onSaveAttendance,
+  onDeleteAttendance,
   onEnsurePeriodLoaded,
 }) {
   const todayIso = getTodayIso();
@@ -177,6 +178,9 @@ export default function DashboardPage({
         onShiftPeriod={handleShiftPeriod}
         onResetPeriod={handleResetPeriod}
         showAnomalyIndicators
+        canEditCells
+        onQuickUpdateAttendance={onSaveAttendance}
+        onQuickDeleteAttendance={onDeleteAttendance}
       />
 
       {isAttendanceModalOpen && (

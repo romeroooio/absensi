@@ -284,6 +284,14 @@ export function getEmployeeDayStatus(
         detail: 'Dicatat',
       };
     }
+
+    if (record.status === 'OFF') {
+      return {
+        code: 'off',
+        label: 'OFF',
+        detail: 'Dicatat',
+      };
+    }
   }
 
   // Check active approved or pending leave/sick request covering dateIso

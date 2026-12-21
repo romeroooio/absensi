@@ -3,7 +3,7 @@ import Modal from '../../components/common/Modal.jsx';
 import { getTodayIso, getWitaParts } from '../../services/attendanceService.js';
 import { mapUserError } from '../../utils/errorMessages.js';
 
-const STATUS_OPTIONS = ['Hadir', 'Terlambat', 'Izin', 'Sakit', 'Cuti', 'Tidak Hadir'];
+const STATUS_OPTIONS = ['Hadir', 'Terlambat', 'OFF', 'Izin', 'Sakit', 'Cuti', 'Tidak Hadir'];
 
 function getCurrentTimeHHMM() {
   const { hour, minute } = getWitaParts(new Date());

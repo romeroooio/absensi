@@ -73,7 +73,7 @@ function getGeoLockedButtonLabel(geoState) {
 
 function attendanceActionErrorMessage(err, fallback, action = 'check-in') {
   if (err?.code === 'NON_ATTENDANCE_RECORD_EXISTS') {
-    return `Absensi hari ini sudah dicatat HR sebagai izin/sakit/cuti/tidak hadir, sehingga ${action} QR tidak dapat dilakukan. Hubungi Manajer/HR bila ini keliru.`;
+    return `Absensi hari ini sudah dicatat HR sebagai izin/sakit/cuti/OFF/tidak hadir, sehingga ${action} QR tidak dapat dilakukan. Hubungi Manajer/HR bila ini keliru.`;
   }
   if (err?.code === 'MANUAL_RECORD_EXISTS') {
     return `Absensi hari ini sudah dicatat manual oleh HR, sehingga tidak dapat ditimpa ${action} QR. Hubungi Manajer/HR bila perlu perubahan.`;
@@ -139,11 +139,13 @@ export default function AbsenPage({
   officeShifts,
   attendanceRecords,
   deviceRequests = [],
+  lateRequests = [],
   onLogin,
   authSubmitting = false,
   authError = '',
   onVerifyDevice,
   onSubmitDeviceRequest,
+  onSubmitLateRequest,
   onCheckIn,
   onCheckOut,
   onOpenDashboard,
@@ -172,6 +174,9 @@ export default function AbsenPage({
   const [deviceReason, setDeviceReason] = useState('');
   const [submittingDeviceReq, setSubmittingDeviceReq] = useState(false);
   const [deviceReqError, setDeviceReqError] = useState('');
+  const [lateReason, setLateReason] = useState('');
+  const [submittingLateReq, setSubmittingLateReq] = useState(false);
+  const [lateReqError, setLateReqError] = useState('');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
@@ -728,6 +733,58 @@ export default function AbsenPage({
     }
   };
 
+  const todayLateRequest = currentEmployee
+    ? [...lateRequests]
+        .filter(
+          (req) =>
+            req.employeeId === currentEmployee.id && req.attendanceDate === todayIso
+        )
+        .sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')))[0] ||
+      null
+    : null;
+
+  const handleSubmitLateRequest = async (event) => {
+    event.preventDefault();
+    if (!office || !currentEmployee || !session?.user?.id || submittingLateReq || !onSubmitLateRequest) {
+      return;
+    }
+
+    const selectedShift = shiftCode ? getShiftByCode(office.id, shiftCode, officeShifts) : null;
+    if (!selectedShift) {
+      setLateReqError('Pilih shift kerja Anda terlebih dahulu.');
+      return;
+    }
+
+    const trimmedReason = lateReason.trim();
+    if (trimmedReason.length < 5) {
+      setLateReqError('Masukkan alasan keterlambatan minimal 5 karakter.');
+      return;
+    }
+
+    setSubmittingLateReq(true);
+    setLateReqError('');
+    try {
+      await onSubmitLateRequest({
+        userId: session.user.id,
+        employeeId: currentEmployee.id,
+        employeeName: currentEmployee.name,
+        division: currentEmployee.division || 'Umum',
+        attendanceDate: todayIso,
+        officeId: office.id,
+        officeName: office.name,
+        shiftCode: selectedShift.code || selectedShift.id,
+        shiftLabel: selectedShift.label,
+        requestedTime: formatTimeHHMM(new Date()),
+        reason: trimmedReason,
+      });
+      setLateReason('');
+    } catch (err) {
+      setLateReqError(mapUserError(err, 'Gagal mengirim izin terlambat ke Manajer/HR.'));
+    } finally {
+      setSubmittingLateReq(false);
+    }
+  };
+
   const renderUnknownOffice = () => (
     <div className="absen-stage">
       <div className="absen-summary-box">
@@ -1200,12 +1257,18 @@ export default function AbsenPage({
         officeClosedBanner = {
           tone: 'closed',
           title: 'Batas Waktu Check-in Sudah Tutup',
-          message: `Semua shift di ${office.name} sudah melewati batas waktu check-in hari ini (maksimal 1 jam setelah jam mulai). Hubungi Manajer/HR bila perlu pencatatan manual.`,
+          message: `Semua shift di ${office.name} sudah melewati batas waktu check-in hari ini (maksimal 30 menit setelah jam mulai). Pilih shift Anda di bawah ini untuk mengajukan Izin Terlambat ke Manajer/HR.`,
         };
       }
     }
 
+    const isClosedLate = checkInAvailability?.reason === 'closed';
+    const isPendingLate = todayLateRequest?.status === 'Menunggu';
+    const isRejectedLate = todayLateRequest?.status === 'Ditolak';
+    const showLateSection = Boolean(onSubmitLateRequest && (isClosedLate || isPendingLate));
+
     return (
+      <>
       <form className="absen-form" onSubmit={handleSubmitCheckIn} noValidate>
         <div className="absen-summary-box absen-summary-box--compact">
           <div className="absen-summary-row">
@@ -1337,6 +1400,91 @@ export default function AbsenPage({
                   : 'Check-in'}
         </button>
       </form>
+
+      {showLateSection && (
+        <div className="absen-late-box" role="region" aria-label="Pengajuan Izin Terlambat">
+          {isPendingLate ? (
+            <>
+              <div className="absen-stage-header" style={{ marginBottom: '6px' }}>
+                <strong style={{ fontSize: '14px', color: 'var(--text-primary)' }}>
+                  Izin Terlambat Dikirim ke HR
+                </strong>
+                <StatusBadge status="Menunggu" />
+              </div>
+              <p className="absen-late-meta">
+                <strong>{todayLateRequest.officeName || office.name}</strong> ·{' '}
+                {todayLateRequest.shiftLabel || todayLateRequest.shiftCode} (ajuan{' '}
+                {formatDisplayTime(todayLateRequest.requestedTime)} WITA)
+              </p>
+              <p className="absen-late-reason">Alasan: &ldquo;{todayLateRequest.reason}&rdquo;</p>
+              <p className="absen-late-hint">
+                Setelah disetujui Manajer/HR, absensi Anda otomatis tercatat{' '}
+                <strong>Terlambat</strong> dan Anda dapat melakukan check-out dari halaman ini.
+              </p>
+              {onRetryLoad && (
+                <button
+                  type="button"
+                  className="btn btn-sm absen-late-refresh-btn"
+                  onClick={onRetryLoad}
+                >
+                  Muat Ulang Status
+                </button>
+              )}
+            </>
+          ) : (
+            <form onSubmit={handleSubmitLateRequest} noValidate>
+              <div className="absen-late-head">
+                <strong>Ajukan Izin Terlambat</strong>
+                <span className="absen-late-time">
+                  Ajuan {formatDisplayTime(formatTimeHHMM(now))} WITA
+                </span>
+              </div>
+              <p className="absen-late-hint">
+                Check-in mandiri melewati 30 menit sudah terkunci. Kirim pengajuan ini agar
+                Manajer/HR dapat menyetujui dan mencatat status <strong>Terlambat</strong>.
+              </p>
+
+              {isRejectedLate && (
+                <div className="absen-error-banner" style={{ marginBottom: '10px' }} role="alert">
+                  <AlertTriangleIcon />
+                  <div>
+                    <h2>Pengajuan Sebelumnya Ditolak</h2>
+                    <p>
+                      {todayLateRequest.decisionNote ||
+                        'Manajer/HR menolak pengajuan izin terlambat sebelumnya.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              <div className="form-field" style={{ marginBottom: '10px' }}>
+                <label htmlFor="absen-late-reason">Alasan Keterlambatan *</label>
+                <textarea
+                  id="absen-late-reason"
+                  rows={2}
+                  maxLength={300}
+                  placeholder="Contoh: Ban bocor di jalan / macet parah"
+                  value={lateReason}
+                  onChange={(e) => {
+                    setLateReason(e.target.value);
+                    setLateReqError('');
+                  }}
+                />
+                {lateReqError && <div className="field-error">{lateReqError}</div>}
+              </div>
+
+              <button
+                type="submit"
+                className={`btn btn-primary absen-submit-btn${submittingLateReq ? ' btn--loading' : ''}`}
+                disabled={submittingLateReq}
+              >
+                {submittingLateReq ? 'Mengirim Izin...' : 'Ajukan Izin Terlambat'}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
+      </>
     );
   };
 
