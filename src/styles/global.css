@@ -1002,6 +1002,7 @@ p {
 }
 
 .anomaly-filter-select {
+  display: none;
   height: 34px;
   padding: 0 10px;
   font-size: 12.5px;
@@ -1009,6 +1010,43 @@ p {
   max-width: 100%;
 }
 
+.anomaly-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.anomaly-filter-pill {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  touch-action: manipulation;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease-smooth),
+    background-color var(--dur-fast) var(--ease-smooth),
+    color var(--dur-fast) var(--ease-smooth);
+}
+
+.anomaly-filter-pill:hover {
+  border-color: var(--status-pending-border);
+  background: var(--status-pending-bg);
+}
+
+.anomaly-filter-pill.is-active {
+  border-color: var(--status-pending-text);
+  background: var(--status-pending-bg);
+  color: var(--status-pending-text);
+  font-weight: 700;
+}
+
+.anomaly-filter-pill:focus-visible,
 .anomaly-filter-select:focus-visible,
 .anomaly-audit-toggle:focus-visible {
   outline: 2px solid var(--accent-brick);
@@ -1554,6 +1592,38 @@ p {
 .approvals-table-wrap {
   width: 100%;
   min-width: 0;
+}
+
+.approvals-table-wrap.is-scrollable {
+  max-height: 254px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(118, 57, 54, 0.28) transparent;
+}
+
+.approvals-table-wrap.is-scrollable .data-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.approvals-table-wrap.is-scrollable::-webkit-scrollbar {
+  width: 5px;
+}
+
+.approvals-table-wrap.is-scrollable::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.approvals-table-wrap.is-scrollable::-webkit-scrollbar-thumb {
+  background: rgba(118, 57, 54, 0.25);
+  border-radius: 999px;
+}
+
+.approvals-table-wrap.is-scrollable::-webkit-scrollbar-thumb:hover {
+  background: rgba(118, 57, 54, 0.45);
 }
 
 .data-table {
@@ -2623,6 +2693,10 @@ p {
     min-width: 0;
   }
 
+  .anomaly-filters {
+    display: none;
+  }
+
   .anomaly-panel-actions {
     width: 100%;
     justify-content: flex-start;
@@ -2630,6 +2704,7 @@ p {
   }
 
   .anomaly-filter-select {
+    display: block;
     height: auto;
     flex: 1 1 180px;
   }
@@ -3093,6 +3168,16 @@ p {
   .approvals-table-wrap.table-scroll,
   .approvals-table-wrap .table-scroll {
     overflow-x: visible;
+  }
+
+  .approvals-table-wrap.is-scrollable,
+  .approvals-table-wrap.table-scroll.is-scrollable {
+    max-height: min(72vh, 640px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding-right: 4px;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
   }
 
   .approvals-table-wrap .data-table {

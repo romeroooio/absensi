@@ -678,7 +678,7 @@ export default function ApprovalsPage({
         </div>
 
         <div
-          className="table-scroll approvals-table-wrap"
+          className={`table-scroll approvals-table-wrap${filteredRequests.length > 3 ? ' is-scrollable' : ''}`}
           role="region"
           aria-label="Tabel daftar pengajuan"
           tabIndex={0}

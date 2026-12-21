@@ -104,9 +104,7 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
       <div className="anomaly-panel-head">
         <div>
           <h2 id="anomaly-panel-title">
-            {hasFindings
-              ? `${summary.totalFlagged} Perlu Tinjauan Keamanan`
-              : 'Tidak Ada Temuan Keamanan'}
+            {hasFindings ? 'Tinjauan Keamanan' : 'Tidak Ada Temuan Keamanan'}
           </h2>
           <p className="anomaly-panel-note">
             {hasFindings
@@ -150,6 +148,27 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
 
       {hasFindings && (
         <>
+          <div className="anomaly-filters" role="group" aria-label="Saring temuan keamanan">
+            {FILTERS.map((filter) => {
+              const count =
+                filter.code === 'all'
+                  ? summary.totalFlagged
+                  : (summary.countsByFlag[filter.code] || 0);
+              const isActive = activeFilter === filter.code;
+              return (
+                <button
+                  key={filter.code}
+                  type="button"
+                  className={`anomaly-filter-pill${isActive ? ' is-active' : ''}`}
+                  aria-pressed={isActive}
+                  onClick={() => setActiveFilter(filter.code)}
+                >
+                  {filter.label} · {count}
+                </button>
+              );
+            })}
+          </div>
+
           {filteredItems.length === 0 ? (
             <p className="anomaly-empty">Tidak ada temuan pada saringan ini.</p>
           ) : (
