@@ -150,7 +150,7 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
           {filteredItems.length === 0 ? (
             <p className="anomaly-empty">Tidak ada temuan pada saringan ini.</p>
           ) : (
-            <ul className="anomaly-list">
+            <ul className={`anomaly-list${filteredItems.length > 4 ? ' is-scrollable' : ''}`}>
               {filteredItems.map((item) => {
                 const employeeName =
                   item.employeeName ||

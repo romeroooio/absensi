@@ -1043,6 +1043,33 @@ p {
   gap: 10px;
 }
 
+.anomaly-list.is-scrollable {
+  max-height: 510px;
+  overflow-y: auto;
+  align-content: start;
+  padding-right: 6px;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(118, 57, 54, 0.28) transparent;
+}
+
+.anomaly-list.is-scrollable::-webkit-scrollbar {
+  width: 5px;
+}
+
+.anomaly-list.is-scrollable::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.anomaly-list.is-scrollable::-webkit-scrollbar-thumb {
+  background: rgba(118, 57, 54, 0.25);
+  border-radius: 999px;
+}
+
+.anomaly-list.is-scrollable::-webkit-scrollbar-thumb:hover {
+  background: rgba(118, 57, 54, 0.45);
+}
+
 .anomaly-item {
   border: 1px solid var(--border-subtle);
   border-left: 3px solid var(--status-off-border);
