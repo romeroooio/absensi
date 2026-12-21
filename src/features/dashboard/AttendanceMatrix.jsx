@@ -3,6 +3,7 @@ import {
   formatFullDateId,
   formatShortDateId,
   getEmployeeDayStatus,
+  getPresentShiftLabel,
   getRecapPeriodDays,
   getWitaParts,
 } from '../../services/attendanceService.js';
@@ -17,7 +18,7 @@ import { getRecordAnomalyDetails } from '../../utils/anomalyUtils.js';
 import { OFFICE_LIST } from '../absen/shiftConfig.js';
 
 const EMPLOYEE_COLUMN_WIDTH = 256;
-const DAY_COLUMN_WIDTH = 104;
+const DAY_COLUMN_WIDTH = 118;
 
 const SHIFT_NAME_BY_CODE = {
   pagi: 'Shift Pagi',
@@ -31,13 +32,20 @@ const OFFICE_NAME_BY_ID = new Map(OFFICE_LIST.map((office) => [office.id, office
 const HIDDEN_MOBILE_STATUS_CODES = new Set(['off', 'leave', 'sick', 'absent']);
 
 const MATRIX_QUICK_STATUS_OPTIONS = [
-  { value: 'Hadir', code: 'present', label: 'Hadir' },
-  { value: 'Terlambat', code: 'late', label: 'Terlambat' },
-  { value: 'OFF', code: 'off', label: 'OFF' },
-  { value: 'Cuti', code: 'leave', label: 'Cuti' },
-  { value: 'Sakit', code: 'sick', label: 'Sakit' },
-  { value: 'Izin', code: 'leave', label: 'Izin' },
-  { value: 'Tidak Hadir', code: 'absent', label: 'Tidak Hadir' },
+  { id: 'pagi', status: 'Hadir', shiftId: 'pagi', shiftLabel: 'Pagi', code: 'present', label: 'Pagi' },
+  { id: 'sore', status: 'Hadir', shiftId: 'sore', shiftLabel: 'Sore', code: 'present', label: 'Sore' },
+  {
+    id: 'pagi-sore',
+    status: 'Hadir',
+    shiftId: 'pagi-sore',
+    shiftLabel: 'Pagi dan Sore',
+    code: 'present',
+    label: 'Pagi dan Sore',
+  },
+  { id: 'terlambat', status: 'Terlambat', shiftId: null, shiftLabel: null, code: 'late', label: 'Terlambat' },
+  { id: 'off', status: 'OFF', shiftId: null, shiftLabel: null, code: 'off', label: 'OFF' },
+  { id: 'cuti', status: 'Cuti', shiftId: null, shiftLabel: null, code: 'leave', label: 'Cuti' },
+  { id: 'sakit', status: 'Sakit', shiftId: null, shiftLabel: null, code: 'sick', label: 'Sakit' },
 ];
 
 function getCurrentWitaHHMM() {
@@ -445,11 +453,11 @@ export default function AttendanceMatrix({
     setOpenCellMenu({ emp, iso, record, currentStatusCode: statusCode, top, left });
   };
 
-  const handleSelectCellStatus = async (optionValue) => {
+  const handleSelectCellStatus = async (option) => {
     if (!openCellMenu || !onQuickUpdateAttendance || savingCellKey) return;
     const { emp, iso, record } = openCellMenu;
     const cellKey = `${emp.id}|${iso}`;
-    const isAttendanceStatus = optionValue === 'Hadir' || optionValue === 'Terlambat';
+    const isAttendanceStatus = option.status === 'Hadir' || option.status === 'Terlambat';
     const defaultTime = iso === todayIso ? getCurrentWitaHHMM() : '08:00';
     const existingTime = record?.checkInTime || record?.time || null;
     const resolvedOfficeId = record?.officeId || emp?.officeId || null;
@@ -462,14 +470,14 @@ export default function AttendanceMatrix({
           employeeId: emp.id,
           employeeName: emp.name,
           date: iso,
-          status: optionValue,
+          status: option.status,
           checkInTime: existingTime || defaultTime,
           time: existingTime || defaultTime,
           checkOutTime: record?.checkOutTime ?? null,
           officeId: resolvedOfficeId,
           office: resolvedOfficeName,
-          shiftId: record?.shiftId || null,
-          shiftLabel: record?.shiftLabel || '',
+          shiftId: option.status === 'Hadir' ? option.shiftId : (record?.shiftId || null),
+          shiftLabel: option.status === 'Hadir' ? option.shiftLabel : (record?.shiftLabel || ''),
           note: record?.note || '',
           source: 'manual',
         }
@@ -478,7 +486,7 @@ export default function AttendanceMatrix({
           employeeId: emp.id,
           employeeName: emp.name,
           date: iso,
-          status: optionValue,
+          status: option.status,
           checkInTime: null,
           time: '',
           checkOutTime: null,
@@ -1130,7 +1138,7 @@ export default function AttendanceMatrix({
       <div className="matrix-legend" aria-label="Keterangan status">
         <span className="legend-item">
           <span className="matrix-legend-swatch matrix-legend-swatch--present" aria-hidden="true" />
-          <span>Hadir</span>
+          <span>Hadir (Pagi / Sore)</span>
         </span>
         <span className="legend-item">
           <span className="matrix-legend-swatch matrix-legend-swatch--late" aria-hidden="true" />
@@ -1182,18 +1190,22 @@ export default function AttendanceMatrix({
           </div>
           <div className="matrix-cell-menu-list">
             {MATRIX_QUICK_STATUS_OPTIONS.map((option) => {
-              const isCurrent = openCellMenu.record?.status === option.value;
+              const isCurrent =
+                option.status === 'Hadir'
+                  ? openCellMenu.record?.status === 'Hadir' &&
+                    getPresentShiftLabel(openCellMenu.record) === option.label
+                  : openCellMenu.record?.status === option.status;
               const isBusy =
                 savingCellKey === `${openCellMenu.emp.id}|${openCellMenu.iso}`;
               return (
                 <button
-                  key={option.value}
+                  key={option.id}
                   type="button"
                   role="menuitemradio"
                   aria-checked={isCurrent}
                   className={`matrix-cell-menu-item${isCurrent ? ' is-active' : ''}`}
                   disabled={isBusy}
-                  onClick={() => handleSelectCellStatus(option.value)}
+                  onClick={() => handleSelectCellStatus(option)}
                 >
                   <span
                     className={`matrix-cell-menu-dot matrix-legend-swatch--${option.code}`}

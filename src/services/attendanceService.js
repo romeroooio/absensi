@@ -226,6 +226,19 @@ export function getInitials(name) {
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
+export function getPresentShiftLabel(record) {
+  const rawCode = String(record?.shiftId || '').trim().toLowerCase();
+  const rawLabel = String(record?.shiftLabel || '').trim().toLowerCase();
+  const combined = `${rawCode} ${rawLabel}`;
+  if (rawCode === 'pagi-sore' || (combined.includes('pagi') && combined.includes('sore'))) {
+    return 'Pagi dan Sore';
+  }
+  if (rawCode === 'mid' || combined.includes('mid')) return 'Mid';
+  if (rawCode === 'sore' || combined.includes('sore')) return 'Sore';
+  if (rawCode === 'pagi' || combined.includes('pagi')) return 'Pagi';
+  return 'Hadir';
+}
+
 /**
  * Determine an employee's attendance/leave status for a given date and inspection time.
  */
@@ -248,7 +261,7 @@ export function getEmployeeDayStatus(
     if (record.status === 'Hadir') {
       return {
         code: 'present',
-        label: 'Hadir',
+        label: getPresentShiftLabel(record),
         detail: '',
       };
     }

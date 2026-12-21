@@ -33,7 +33,7 @@ import {
   upsertAttendanceRecordToDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from '../services/supabaseRepository.js';
-import { getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
+import { getPresentShiftLabel, getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
 import { isSupabaseConfigured } from '../utils/supabase.js';
 import { mapUserError } from '../utils/errorMessages.js';
 import AbsenPage from '../features/absen/AbsenPage.jsx';
@@ -794,7 +794,8 @@ export default function App() {
         );
         return [saved, ...filtered];
       });
-      showToast(`Absensi ${saved.employeeName} (${saved.status}) berhasil disimpan.`);
+      const statusLabel = saved.status === 'Hadir' ? getPresentShiftLabel(saved) : saved.status;
+      showToast(`Absensi ${saved.employeeName} (${statusLabel}) berhasil disimpan.`);
     } catch (err) {
       const mapped = toMappedError(err, 'Gagal menyimpan catatan absensi. Coba lagi.');
       showToast(mapped.message, 'error');
