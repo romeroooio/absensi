@@ -726,13 +726,19 @@ export default function AbsenPage({
       setGeoSyncError(false);
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
-      if (
-        !isGeofenceRequired &&
-        ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(err?.code)
-      ) {
+      const isGeoOnlyError = ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(
+        err?.code
+      );
+      if (!isGeofenceRequired && isGeoOnlyError) {
         setGeoSyncError(true);
       }
       setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-in.'));
+      // Respons bisa hilang di tengah jalan padahal RPC sudah mencatat record.
+      // Muat ulang data; bila record hari ini sudah ada, halaman otomatis pindah
+      // ke tahap Check-out sambil membersihkan pesan error.
+      if (isOnline && onRetryLoad && !isGeoOnlyError) {
+        onRetryLoad();
+      }
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
@@ -804,13 +810,16 @@ export default function AbsenPage({
       setGeoSyncError(false);
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
-      if (
-        !isGeofenceRequired &&
-        ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(err?.code)
-      ) {
+      const isGeoOnlyError = ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(
+        err?.code
+      );
+      if (!isGeofenceRequired && isGeoOnlyError) {
         setGeoSyncError(true);
       }
       setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-out.', 'check-out'));
+      if (isOnline && onRetryLoad && !isGeoOnlyError) {
+        onRetryLoad();
+      }
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
