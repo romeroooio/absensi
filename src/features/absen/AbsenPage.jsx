@@ -967,7 +967,11 @@ export default function AbsenPage({
           autoComplete="email"
           placeholder="nama@perusahaan.com"
           value={loginEmail}
-          onChange={(e) => setLoginEmail(e.target.value)}
+          onChange={(e) => {
+            setLoginEmail(e.target.value);
+            setActionError('');
+          }}
+          aria-invalid={Boolean(actionError && !loginEmail.trim())}
           required
         />
       </div>
@@ -984,7 +988,11 @@ export default function AbsenPage({
             autoComplete="current-password"
             placeholder="Masukkan password"
             value={loginPassword}
-            onChange={(e) => setLoginPassword(e.target.value)}
+            onChange={(e) => {
+              setLoginPassword(e.target.value);
+              setActionError('');
+            }}
+            aria-invalid={Boolean(actionError && !loginPassword)}
             required
           />
           <button
@@ -1000,13 +1008,13 @@ export default function AbsenPage({
       </div>
 
       {actionError && (
-        <div className="field-error" style={{ marginBottom: '12px' }}>
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
           {actionError}
         </div>
       )}
 
       {displayAuthError && (
-        <div className="field-error" style={{ marginBottom: '12px' }}>
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
           {displayAuthError}
         </div>
       )}
@@ -1467,7 +1475,11 @@ export default function AbsenPage({
           <p className="absen-field-hint">
             Pilih shift kerja Anda. Label &ldquo;Belum buka&rdquo; atau &ldquo;Tutup&rdquo; menandakan di luar jam check-in.
           </p>
-          {errors.shiftCode && <div className="field-error">{errors.shiftCode}</div>}
+          {errors.shiftCode && (
+            <div className="field-error" role="alert">
+              {errors.shiftCode}
+            </div>
+          )}
         </div>
 
         {checkInAvailability ? (

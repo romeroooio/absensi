@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { formatWorkTenure, getInitials, getTodayIso } from '../../services/attendanceService.js';
 import { mapUserError } from '../../utils/errorMessages.js';
@@ -48,6 +48,7 @@ export default function EmployeeFormModal({
   const [showPassword, setShowPassword] = useState(false);
   const [accountRole, setAccountRole] = useState('employee');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [submitError, setSubmitError] = useState('');
   const [errors, setErrors] = useState({});
 
@@ -112,8 +113,9 @@ export default function EmployeeFormModal({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (isSubmitting || !validate()) return;
+    if (isSubmitting || submittingRef.current || !validate()) return;
 
+    submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError('');
 
@@ -146,6 +148,7 @@ export default function EmployeeFormModal({
     } catch (err) {
       setSubmitError(mapUserError(err, 'Gagal menyimpan data karyawan. Coba lagi.'));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

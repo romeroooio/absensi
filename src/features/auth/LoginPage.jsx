@@ -231,6 +231,8 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                   placeholder="nama@perusahaan.com"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
+                  aria-invalid={Boolean(displayErrorMessage)}
+                  aria-describedby={displayErrorMessage ? 'login-form-error' : undefined}
                   required
                 />
               </div>
@@ -249,6 +251,8 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
                     placeholder="Masukkan password"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
+                    aria-invalid={Boolean(displayErrorMessage)}
+                    aria-describedby={displayErrorMessage ? 'login-form-error' : undefined}
                     required
                   />
                   <button
@@ -266,7 +270,7 @@ export default function LoginPage({ onLogin, isSubmitting = false, errorMessage 
               </div>
 
               {displayErrorMessage && (
-                <div className="login-error" role="alert">
+                <div id="login-form-error" className="login-error" role="alert">
                   {displayErrorMessage}
                 </div>
               )}
