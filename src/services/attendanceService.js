@@ -251,12 +251,21 @@ function buildAttendanceIndex(records) {
 
 function getAttendanceIndex(records) {
   if (!Array.isArray(records)) return null;
-  let cached = attendanceIndexCache.get(records);
-  if (!cached || cached.length !== records.length) {
-    cached = { length: records.length, index: buildAttendanceIndex(records) };
-    attendanceIndexCache.set(records, cached);
+  const length = records.length;
+  const first = records[0] || null;
+  const last = records[length - 1] || null;
+  const cached = attendanceIndexCache.get(records);
+  if (
+    cached &&
+    cached.length === length &&
+    cached.first === first &&
+    cached.last === last
+  ) {
+    return cached.index;
   }
-  return cached.index;
+  const next = { length, first, last, index: buildAttendanceIndex(records) };
+  attendanceIndexCache.set(records, next);
+  return next.index;
 }
 
 function buildRequestIndex(requests) {
@@ -272,12 +281,21 @@ function buildRequestIndex(requests) {
 
 function getEmployeeRequests(requests, employeeId) {
   if (!Array.isArray(requests) || !employeeId) return [];
-  let cached = requestIndexCache.get(requests);
-  if (!cached || cached.length !== requests.length) {
-    cached = { length: requests.length, index: buildRequestIndex(requests) };
-    requestIndexCache.set(requests, cached);
+  const length = requests.length;
+  const first = requests[0] || null;
+  const last = requests[length - 1] || null;
+  const cached = requestIndexCache.get(requests);
+  if (
+    cached &&
+    cached.length === length &&
+    cached.first === first &&
+    cached.last === last
+  ) {
+    return cached.index.get(employeeId) || [];
   }
-  return cached.index.get(employeeId) || [];
+  const next = { length, first, last, index: buildRequestIndex(requests) };
+  requestIndexCache.set(requests, next);
+  return next.index.get(employeeId) || [];
 }
 
 /**

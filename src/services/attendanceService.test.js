@@ -382,6 +382,13 @@ describe('getEmployeeDayStatus', () => {
       getEmployeeDayStatus(employee, '2026-12-24', requests, updatedRecords, undefined, '2026-12-20')
         .code
     ).toBe('sick');
+
+    // Mengganti elemen pertama tanpa mengubah panjang juga membatalkan cache.
+    updatedRecords[0] = { employeeId: 'emp-1', date: '2026-12-21', status: 'Hadir', shiftId: 'sore' };
+    expect(
+      getEmployeeDayStatus(employee, '2026-12-21', requests, updatedRecords, undefined, '2026-12-20')
+        .label
+    ).toBe('Sore');
   });
 });
 
