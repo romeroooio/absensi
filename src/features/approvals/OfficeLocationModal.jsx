@@ -1,23 +1,31 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { MapPinIcon } from '../../components/common/Icons.jsx';
+import { mapUserError } from '../../utils/errorMessages.js';
 import {
   DEFAULT_OFFICE_RADIUS_METERS,
   hasOfficeGeofence,
   requestCurrentPosition,
 } from '../absen/geoUtils.js';
 
-function OfficeLocationRow({ office, onSaveOfficeLocation }) {
+function toOfficeSnapshot(office) {
+  return {
+    latitude:
+      office.latitude !== null && office.latitude !== undefined ? String(office.latitude) : '',
+    longitude:
+      office.longitude !== null && office.longitude !== undefined ? String(office.longitude) : '',
+    radiusMeters: office.radiusMeters
+      ? String(office.radiusMeters)
+      : String(DEFAULT_OFFICE_RADIUS_METERS),
+  };
+}
+
+function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   const isConfigured = hasOfficeGeofence(office);
-  const [latitude, setLatitude] = useState(() =>
-    office.latitude !== null && office.latitude !== undefined ? String(office.latitude) : ''
-  );
-  const [longitude, setLongitude] = useState(() =>
-    office.longitude !== null && office.longitude !== undefined ? String(office.longitude) : ''
-  );
-  const [radiusMeters, setRadiusMeters] = useState(() =>
-    office.radiusMeters ? String(office.radiusMeters) : String(DEFAULT_OFFICE_RADIUS_METERS)
-  );
+  const [savedSnapshot, setSavedSnapshot] = useState(() => toOfficeSnapshot(office));
+  const [latitude, setLatitude] = useState(() => toOfficeSnapshot(office).latitude);
+  const [longitude, setLongitude] = useState(() => toOfficeSnapshot(office).longitude);
+  const [radiusMeters, setRadiusMeters] = useState(() => toOfficeSnapshot(office).radiusMeters);
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [accuracyText, setAccuracyText] = useState('');
@@ -27,6 +35,11 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
   const [copyState, setCopyState] = useState('');
   const copyTimeoutRef = useRef(null);
 
+  const isDirty =
+    latitude.trim() !== savedSnapshot.latitude.trim() ||
+    longitude.trim() !== savedSnapshot.longitude.trim() ||
+    radiusMeters.trim() !== savedSnapshot.radiusMeters.trim();
+
   useEffect(
     () => () => {
       if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
@@ -35,17 +48,17 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
   );
 
   useEffect(() => {
-    setLatitude(
-      office.latitude !== null && office.latitude !== undefined ? String(office.latitude) : ''
-    );
-    setLongitude(
-      office.longitude !== null && office.longitude !== undefined ? String(office.longitude) : ''
-    );
-    setRadiusMeters(
-      office.radiusMeters ? String(office.radiusMeters) : String(DEFAULT_OFFICE_RADIUS_METERS)
-    );
+    onDirtyChange?.(office.id, isDirty);
+  }, [office.id, isDirty, onDirtyChange]);
+
+  useEffect(() => {
+    const snapshot = toOfficeSnapshot(office);
+    setSavedSnapshot(snapshot);
+    setLatitude(snapshot.latitude);
+    setLongitude(snapshot.longitude);
+    setRadiusMeters(snapshot.radiusMeters);
     setConfirmingClear(false);
-  }, [office.latitude, office.longitude, office.radiusMeters]);
+  }, [office]);
 
   const handleCopyLink = async () => {
     const link = `${window.location.origin}/absen?office=${office.id}`;
@@ -94,7 +107,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
         setAccuracyText('Lokasi terdeteksi dari perangkat ini.');
       }
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal mengambil lokasi GPS perangkat.');
+      setErrorMsg(mapUserError(err, 'Gagal mengambil lokasi GPS perangkat.'));
     } finally {
       setLocating(false);
     }
@@ -136,10 +149,19 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
         longitude: parsedLng,
         radiusMeters: parsedRadius,
       });
+      const nextSnapshot = {
+        latitude: String(parsedLat),
+        longitude: String(parsedLng),
+        radiusMeters: String(parsedRadius),
+      };
+      setLatitude(nextSnapshot.latitude);
+      setLongitude(nextSnapshot.longitude);
+      setRadiusMeters(nextSnapshot.radiusMeters);
+      setSavedSnapshot(nextSnapshot);
       setSavedMsg(`Tersimpan (${parsedRadius} m).`);
       setAccuracyText('');
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal menyimpan lokasi kantor.');
+      setErrorMsg(mapUserError(err, 'Gagal menyimpan lokasi kantor.'));
     } finally {
       setSaving(false);
     }
@@ -157,14 +179,20 @@ function OfficeLocationRow({ office, onSaveOfficeLocation }) {
         longitude: null,
         radiusMeters: null,
       });
+      const clearedSnapshot = {
+        latitude: '',
+        longitude: '',
+        radiusMeters: String(DEFAULT_OFFICE_RADIUS_METERS),
+      };
       setLatitude('');
       setLongitude('');
-      setRadiusMeters(String(DEFAULT_OFFICE_RADIUS_METERS));
+      setRadiusMeters(clearedSnapshot.radiusMeters);
+      setSavedSnapshot(clearedSnapshot);
       setAccuracyText('');
       setConfirmingClear(false);
       setSavedMsg('Radius GPS dinonaktifkan. Absensi QR kini tanpa pengecekan jarak GPS.');
     } catch (err) {
-      setErrorMsg(err?.message || 'Gagal mereset lokasi kantor.');
+      setErrorMsg(mapUserError(err, 'Gagal mereset lokasi kantor.'));
     } finally {
       setSaving(false);
     }
@@ -327,10 +355,23 @@ export default function OfficeLocationModal({
   onSaveOfficeLocation,
 }) {
   const configuredCount = offices.filter((office) => hasOfficeGeofence(office)).length;
+  const [dirtyIds, setDirtyIds] = useState(() => new Set());
+  const handleDirtyChange = useCallback((officeId, isDirty) => {
+    setDirtyIds((prev) => {
+      if (isDirty && prev.has(officeId)) return prev;
+      if (!isDirty && !prev.has(officeId)) return prev;
+      const next = new Set(prev);
+      if (isDirty) next.add(officeId);
+      else next.delete(officeId);
+      return next;
+    });
+  }, []);
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={onClose}
+      hasUnsavedChanges={dirtyIds.size > 0}
       title="Lokasi & Radius Kantor"
       subtitle="Atur titik koordinat dan batas radius GPS tiap kantor. QR code yang sudah dicetak tidak berubah."
       footer={
@@ -365,6 +406,7 @@ export default function OfficeLocationModal({
               key={office.id}
               office={office}
               onSaveOfficeLocation={onSaveOfficeLocation}
+              onDirtyChange={handleDirtyChange}
             />
           ))}
         </div>

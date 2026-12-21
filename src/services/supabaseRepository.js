@@ -599,9 +599,9 @@ export async function upsertAttendanceRecordToDb(record) {
     employee_name: record.employeeName,
     attendance_date: record.date,
     status: record.status,
-    // Status non-kehadiran (Izin/Sakit/Cuti/Tidak Hadir) tidak punya jam masuk.
+    // Status non-kehadiran (Izin/Sakit/Cuti/Tidak Hadir/OFF) tidak punya jam masuk/keluar.
     check_in_time: isAttendanceStatus ? (record.checkInTime ?? (record.time || null)) : null,
-    check_out_time: record.checkOutTime ?? null,
+    check_out_time: isAttendanceStatus ? (record.checkOutTime ?? null) : null,
     office_id: record.officeId || null,
     office_name: record.office || '',
     shift_code: record.shiftId || null,

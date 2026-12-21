@@ -42,6 +42,7 @@ import {
   subscribeToAbsenChanges,
   subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
+  upsertAttendanceRecordToDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from './supabaseRepository.js';
 
@@ -893,6 +894,47 @@ describe('leave decisions, audit logs, and device verification', () => {
     expect(channels[1].name).not.toBe(channels[0].name);
     expect(channels[1].handlers).toHaveLength(6);
     unsub2();
+  });
+
+  it('clears check-out time for non-attendance manual statuses and preserves it for kehadiran', async () => {
+    let captured = null;
+    queryHandler = (query) => {
+      captured = query;
+      return { data: makeAttendanceRow(), error: null };
+    };
+    await upsertAttendanceRecordToDb({
+      employeeId: 'emp-1',
+      employeeName: 'Budi',
+      date: '2026-12-19',
+      status: 'Cuti',
+      time: '08:00',
+      checkInTime: '08:00',
+      checkOutTime: '16:00',
+      source: 'manual',
+    });
+    expect(opArgs(captured, 'upsert')[0]).toMatchObject({
+      check_in_time: null,
+      check_out_time: null,
+      status: 'Cuti',
+    });
+
+    queryHandler = (query) => {
+      captured = query;
+      return { data: makeAttendanceRow(), error: null };
+    };
+    await upsertAttendanceRecordToDb({
+      employeeId: 'emp-1',
+      employeeName: 'Budi',
+      date: '2026-12-19',
+      status: 'Hadir',
+      time: '08:00',
+      checkOutTime: '16:00',
+      source: 'manual',
+    });
+    expect(opArgs(captured, 'upsert')[0]).toMatchObject({
+      check_in_time: '08:00',
+      check_out_time: '16:00',
+    });
   });
 
   it('maps verifyOrRegisterTrustedDeviceInDb success and missing schema', async () => {

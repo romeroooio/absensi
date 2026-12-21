@@ -169,6 +169,7 @@ export default function App() {
   const loadingAttendancePeriodsRef = useRef(new Map());
   const attendanceRecordsRef = useRef([]);
   const officesLoadedAuthModeRef = useRef(null);
+  const authSubmittingRef = useRef(false);
 
   const [offices, setOffices] = useState(OFFICE_LIST);
   const [officeShifts, setOfficeShifts] = useState([]);
@@ -757,14 +758,18 @@ export default function App() {
   }, [session]);
 
   const handleLogin = async ({ email, password }) => {
+    if (authSubmittingRef.current) return;
+    authSubmittingRef.current = true;
     setAuthSubmitting(true);
     setAuthError('');
     try {
-      await signInWithPassword(email, password);
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      await signInWithPassword(normalizedEmail, password);
       setActivePage('dashboard');
     } catch (err) {
       setAuthError(mapUserError(err, 'Email atau password tidak cocok. Periksa kembali lalu coba lagi.'));
     } finally {
+      authSubmittingRef.current = false;
       setAuthSubmitting(false);
     }
   };
@@ -1089,16 +1094,9 @@ export default function App() {
       setOffices((prev) =>
         prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
       );
-      if (updated.radiusMeters) {
-        showToast(`Lokasi GPS ${updated.name} (${updated.radiusMeters} m) disimpan.`);
-      } else {
-        showToast(`Radius GPS untuk ${updated.name} dinonaktifkan.`);
-      }
       return updated;
     } catch (err) {
-      const mapped = toMappedError(err, 'Gagal menyimpan lokasi kantor. Coba lagi.');
-      showToast(mapped.message, 'error');
-      throw mapped;
+      throw toMappedError(err, 'Gagal menyimpan lokasi kantor. Coba lagi.');
     }
   };
 

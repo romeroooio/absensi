@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarIcon,
   CheckCircleIcon,
@@ -204,6 +204,7 @@ export default function AbsenPage({
   // Guard sinkron agar double-tap/Enter saat GPS dibaca tidak mengirim dua RPC.
   const submittingRef = useRef(false);
   const inlineLoginSubmittingRef = useRef(false);
+  const submittingLateReqRef = useRef(false);
   const lastResumeRetryRef = useRef(0);
   const geoAbortRef = useRef(null);
   const geoRequestIdRef = useRef(0);
@@ -337,7 +338,20 @@ export default function AbsenPage({
     }
   }, [office]);
 
-  const availableShifts = office ? getShiftsForOffice(office.id, officeShifts) : [];
+  const availableShifts = useMemo(
+    () => (office ? getShiftsForOffice(office.id, officeShifts) : []),
+    [office, officeShifts]
+  );
+
+  useEffect(() => {
+    if (!office || shiftCode) return;
+    const openShifts = availableShifts.filter((shift) =>
+      getCheckInAvailability(shift, now, office.id, officeShifts).canCheckIn
+    );
+    if (openShifts.length === 1) {
+      setShiftCode(openShifts[0].code || openShifts[0].id);
+    }
+  }, [office, officeShifts, availableShifts, shiftCode, now]);
 
   const todayRecord = currentEmployee
     ? attendanceRecords.find(
@@ -835,7 +849,14 @@ export default function AbsenPage({
 
   const handleSubmitLateRequest = async (event) => {
     event.preventDefault();
-    if (!office || !currentEmployee || !session?.user?.id || submittingLateReq || !onSubmitLateRequest) {
+    if (
+      !office ||
+      !currentEmployee ||
+      !session?.user?.id ||
+      submittingLateReq ||
+      submittingLateReqRef.current ||
+      !onSubmitLateRequest
+    ) {
       return;
     }
 
@@ -851,6 +872,7 @@ export default function AbsenPage({
       return;
     }
 
+    submittingLateReqRef.current = true;
     setSubmittingLateReq(true);
     setLateReqError('');
     try {
@@ -871,6 +893,7 @@ export default function AbsenPage({
     } catch (err) {
       setLateReqError(mapUserError(err, 'Gagal mengirim izin terlambat ke Manajer/HR.'));
     } finally {
+      submittingLateReqRef.current = false;
       setSubmittingLateReq(false);
     }
   };
