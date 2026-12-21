@@ -118,7 +118,7 @@ describe('getRecordAnomalyCodes', () => {
       expect(getRecordAnomalyCodes(manualRecord, TODAY)).toEqual([]);
     }
 
-    for (const status of ['Izin', 'Sakit', 'Cuti', 'Tidak Hadir']) {
+    for (const status of ['Izin', 'Sakit', 'Cuti', 'Tidak Hadir', 'OFF']) {
       const nonAttendance = makeRecord({
         source: 'qr-absen',
         status,

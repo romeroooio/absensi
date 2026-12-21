@@ -62,7 +62,7 @@ function hasCheckOut(record) {
   return Boolean(record?.checkOutTime || record?.check_out_time);
 }
 
-const NON_ATTENDANCE_STATUSES = new Set(['Izin', 'Sakit', 'Cuti', 'Tidak Hadir']);
+const NON_ATTENDANCE_STATUSES = new Set(['Izin', 'Sakit', 'Cuti', 'Tidak Hadir', 'OFF']);
 
 function isQrAttendanceRecord(record) {
   return record?.source === 'qr-absen' || record?.source === 'qr';
