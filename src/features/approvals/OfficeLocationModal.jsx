@@ -374,11 +374,11 @@ export default function OfficeLocationModal({
       hasUnsavedChanges={dirtyIds.size > 0}
       title="Lokasi & Radius Kantor"
       subtitle="Atur titik koordinat dan batas radius GPS tiap kantor. QR code yang sudah dicetak tidak berubah."
-      footer={
-        <button type="button" className="btn btn-primary" onClick={onClose}>
+      footer={({ requestClose }) => (
+        <button type="button" className="btn btn-primary" onClick={requestClose}>
           Selesai
         </button>
-      }
+      )}
     >
       <div className="office-geo-modal">
         <p className="office-geo-note">

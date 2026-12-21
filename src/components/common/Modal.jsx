@@ -243,7 +243,11 @@ export default function Modal({
             </div>
           </div>
         )}
-        {footer && <div className="modal-footer">{footer}</div>}
+        {footer && (
+          <div className="modal-footer">
+            {typeof footer === 'function' ? footer({ requestClose, onClose }) : footer}
+          </div>
+        )}
       </div>
     </div>,
     document.body
