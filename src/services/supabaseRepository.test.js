@@ -27,6 +27,7 @@ vi.mock('../utils/supabase.js', () => ({
 }));
 
 import {
+  changeOwnPasswordInDb,
   createEmployeeWithAccountInDb,
   createLateCheckinRequestInDb,
   createLeaveRequestInDb,
@@ -547,9 +548,28 @@ describe('employee account and leave requests', () => {
         context: { json: async () => ({ error: 'Email sudah dipakai akun lain.' }) },
       },
     });
-    await expect(createEmployeeWithAccountInDb({ name: 'Budi' })).rejects.toThrow(
-      'Email sudah dipakai akun lain.'
-    );
+    await expect(createEmployeeWithAccountInDb({ name: 'Budi' })).rejects.toMatchObject({
+      message: 'Email sudah dipakai akun lain.',
+      userFacing: true,
+    });
+  });
+
+  it('marks change-own-password server errors as user-facing', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        message: 'Edge Function returned a non-2xx status code',
+        context: { json: async () => ({ error: 'Password lama tidak sesuai.' }) },
+      },
+    });
+    await expect(
+      changeOwnPasswordInDb({
+        requestId: 'req-1',
+        email: 'budi@example.com',
+        currentPassword: 'lama',
+        newPassword: 'baru12345',
+      })
+    ).rejects.toMatchObject({ message: 'Password lama tidak sesuai.', userFacing: true });
   });
 
   it('maps unreachable Edge Function and incomplete responses', async () => {

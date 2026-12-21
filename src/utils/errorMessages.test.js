@@ -228,6 +228,30 @@ describe('mapUserError — database, schema, and fallbacks', () => {
     expectPlainIndonesian(output);
   });
 
+  it('preserves safe user-facing Edge Function messages and rejects technical ones', () => {
+    const friendly = new Error('Email sudah dipakai akun lain.');
+    friendly.userFacing = true;
+    expect(mapUserError(friendly)).toBe('Email sudah dipakai akun lain.');
+
+    const technical = new Error('duplicate key value violates unique constraint');
+    technical.userFacing = true;
+    expect(mapUserError(technical)).toContain('sudah ada');
+
+    const unsafeFlagged = new Error('PGRST202: could not find function');
+    unsafeFlagged.userFacing = true;
+    const output = mapUserError(unsafeFlagged, 'Fallback.');
+    expectPlainIndonesian(output);
+    expect(output).not.toContain('PGRST202');
+  });
+
+  it('prefers the RPC prefix code over a generic P0001 code', () => {
+    const err = {
+      code: 'P0001',
+      message: 'LEAVE_QUOTA_INSUFFICIENT: kuota habis',
+    };
+    expect(mapUserError(err)).toContain('Kuota cuti tidak mencukupi');
+  });
+
   it('returns a generic Indonesian message without a fallback', () => {
     const output = mapUserError(new Error('some totally unknown failure xyz'));
     expectPlainIndonesian(output);

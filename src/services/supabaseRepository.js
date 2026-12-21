@@ -445,6 +445,21 @@ export async function saveEmployeeToDb(employeeData) {
   return mapEmployeeFromDb(data);
 }
 
+async function extractEdgeFunctionErrorMessage(error) {
+  try {
+    const errorBody = await error.context?.json?.();
+    return typeof errorBody?.error === 'string' ? errorBody.error.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function throwUserFacingError(message) {
+  const err = new Error(message);
+  err.userFacing = true;
+  throw err;
+}
+
 export async function createEmployeeWithAccountInDb(employeeData) {
   const client = assertClient();
   const { data, error } = await client.functions.invoke('create-employee-account', {
@@ -468,16 +483,9 @@ export async function createEmployeeWithAccountInDb(employeeData) {
   });
 
   if (error) {
-    let serverMessage;
-    try {
-      const errorBody = await error.context?.json?.();
-      serverMessage = errorBody?.error || '';
-    } catch {
-      serverMessage = '';
-    }
-
+    const serverMessage = await extractEdgeFunctionErrorMessage(error);
     if (serverMessage) {
-      throw new Error(serverMessage);
+      throwUserFacingError(serverMessage);
     }
 
     throw new Error(
@@ -1035,16 +1043,9 @@ export async function changeOwnPasswordInDb({
   });
 
   if (error) {
-    let serverMessage;
-    try {
-      const errorBody = await error.context?.json?.();
-      serverMessage = errorBody?.error || '';
-    } catch {
-      serverMessage = '';
-    }
-
+    const serverMessage = await extractEdgeFunctionErrorMessage(error);
     if (serverMessage) {
-      throw new Error(serverMessage);
+      throwUserFacingError(serverMessage);
     }
 
     throw new Error(

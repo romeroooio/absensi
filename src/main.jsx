@@ -7,15 +7,20 @@ import './styles/global.css';
 class AppErrorBoundary extends Component {
   constructor(props) {
     super(props);
-    this.state = { errorMessage: '' };
+    this.state = { hasError: false };
   }
 
-  static getDerivedStateFromError(error) {
-    return { errorMessage: error?.message || 'Terjadi kesalahan saat merender aplikasi.' };
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error, info) {
+    // Simpan detail di console untuk diagnosis, jangan tampilkan pesan teknis ke user.
+    console.error('App render error:', error, info);
   }
 
   render() {
-    if (this.state.errorMessage) {
+    if (this.state.hasError) {
       return (
         <main className="absen-shell">
           <section className="absen-card" role="alert">
@@ -27,8 +32,9 @@ class AppErrorBoundary extends Component {
               <h1>Gagal Memuat Halaman</h1>
             </div>
             <div className="absen-summary-box">
-              <p style={{ fontSize: '13px', color: 'var(--status-absent-text)', lineHeight: 1.5 }}>
-                {this.state.errorMessage}
+              <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+                Terjadi kesalahan saat memuat halaman. Muat ulang halaman ini. Bila masalah
+                berlanjut, hubungi Manajer/HR.
               </p>
             </div>
             <button
