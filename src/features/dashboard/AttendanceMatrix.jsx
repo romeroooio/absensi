@@ -447,10 +447,11 @@ export default function AttendanceMatrix({
       return;
     }
     const rect = event.currentTarget.getBoundingClientRect();
-    const menuWidth = 196;
-    const estimatedHeight = 336;
     const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1024;
     const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
+    const isCompactViewport = viewportW <= 768;
+    const menuWidth = isCompactViewport ? Math.min(280, viewportW - 24) : 196;
+    const estimatedHeight = isCompactViewport ? 440 : 336;
     const openUpward =
       rect.bottom + estimatedHeight > viewportH && rect.top > estimatedHeight;
     const top = openUpward

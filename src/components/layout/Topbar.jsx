@@ -109,8 +109,8 @@ export default function Topbar({
             <DefaultAvatar />
           </div>
           <div className="user-chip-text">
-            <strong>{userDisplayName}</strong>
-            <span>{userRoleLabel}</span>
+            <strong title={userDisplayName}>{userDisplayName}</strong>
+            <span title={userRoleLabel}>{userRoleLabel}</span>
           </div>
         </div>
 

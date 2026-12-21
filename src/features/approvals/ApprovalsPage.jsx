@@ -588,10 +588,10 @@ export default function ApprovalsPage({
     <>
       <div className="page-header">
         <div>
-          <h1>HR</h1>
+          <h1>Persetujuan HR</h1>
           <p>
             Tinjau pengajuan cuti, izin sakit, izin terlambat
-            {DEVICE_BINDING_ENABLED ? ', izin perangkat baru' : ''}, dan ganti password karyawan
+            {DEVICE_BINDING_ENABLED ? ', izin perangkat baru' : ''}, dan ganti password karyawan.
           </p>
         </div>
         <div className="page-header-actions">

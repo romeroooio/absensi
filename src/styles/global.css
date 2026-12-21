@@ -299,6 +299,8 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 280px;
   padding: 4px 12px 4px 4px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
@@ -330,6 +332,16 @@ p {
   display: flex;
   flex-direction: column;
   line-height: 1.2;
+  min-width: 0;
+}
+
+.user-chip-text strong,
+.user-chip-text span {
+  display: block;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-chip-text strong {
@@ -4970,5 +4982,61 @@ html:has(.absen-shell) {
 
   .calendar-mobile-legend {
     row-gap: 10px;
+  }
+}
+
+/* HR-facing polish: touch-friendly matrix editing, mobile menu, and long topbar names. */
+@media (max-width: 768px) {
+  .topbar-meta .user-chip {
+    max-width: calc(100% - 56px);
+  }
+
+  .topbar-meta .user-chip-text strong,
+  .topbar-meta .user-chip-text span {
+    max-width: 160px;
+  }
+
+  .matrix-mobile-status-btn,
+  .matrix-mobile-office-btn,
+  .matrix-mobile-chip {
+    min-height: 44px;
+  }
+
+  .matrix-mobile-office-option {
+    min-height: 44px;
+  }
+
+  .matrix-cell-menu {
+    width: min(280px, calc(100vw - 24px));
+    padding: 8px;
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+  }
+
+  .matrix-cell-menu-header strong {
+    font-size: 13.5px;
+  }
+
+  .matrix-cell-menu-item {
+    min-height: 44px;
+    padding: 10px 10px;
+    font-size: 13.5px;
+  }
+
+  .approvals-table-wrap .data-table td .btn {
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .matrix-cell-menu-item,
+  .toast-dismiss,
+  .modal-close {
+    min-height: 44px;
+  }
+
+  .toast-dismiss,
+  .modal-close {
+    min-width: 44px;
   }
 }
