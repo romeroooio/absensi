@@ -6,7 +6,11 @@ import {
   getRecapPeriodDays,
 } from '../../services/attendanceService.js';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
-import { ChevronLeftIcon, ChevronRightIcon } from '../../components/common/Icons.jsx';
+import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MapPinIcon,
+} from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { getRecordAnomalyDetails } from '../../utils/anomalyUtils.js';
 import { OFFICE_LIST } from '../absen/shiftConfig.js';
@@ -49,6 +53,16 @@ function getMobileRowSubtitle(emp, record) {
   if (shiftText) return shiftText;
   if (officeName) return officeName;
   return 'Belum check-in';
+}
+
+function matchesSelectedOffice(emp, record, officeId) {
+  if (!officeId || officeId === 'all') return true;
+  if (record) {
+    if (record.officeId) return record.officeId === officeId;
+    const targetName = (OFFICE_NAME_BY_ID.get(officeId) || '').trim().toLowerCase();
+    return Boolean(targetName && String(record.office || '').trim().toLowerCase() === targetName);
+  }
+  return emp?.officeId === officeId;
 }
 
 function CalendarDateIcon({ bounceKey, todayDayNum }) {
@@ -319,7 +333,30 @@ export default function AttendanceMatrix({
   const [selectedMobileIso, setSelectedMobileIso] = useState(() =>
     days.some((day) => day.iso === todayIso) ? todayIso : days[0].iso
   );
+  const [selectedMobileOfficeId, setSelectedMobileOfficeId] = useState('all');
+  const [isOfficeMenuOpen, setIsOfficeMenuOpen] = useState(false);
+  const officeMenuRef = useRef(null);
   const todayDayNum = Number(todayIso?.slice(-2)) || '';
+
+  useEffect(() => {
+    if (!isOfficeMenuOpen) return undefined;
+    const handlePointerDown = (event) => {
+      if (!officeMenuRef.current?.contains(event.target)) {
+        setIsOfficeMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setIsOfficeMenuOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOfficeMenuOpen]);
 
   const recordByEmployeeDate = new Map(
     (attendanceRecords || []).map((record) => [`${record.employeeId}|${record.date}`, record])
@@ -444,7 +481,28 @@ export default function AttendanceMatrix({
         }))
       : [];
 
-  const mobileDayCounts = mobileEmployeeRows.reduce(
+  const mobileOfficeCounts = OFFICE_LIST.reduce((acc, office) => {
+    acc[office.id] = mobileEmployeeRows.filter(({ emp, status }) => {
+      if (HIDDEN_MOBILE_STATUS_CODES.has(status.code)) return false;
+      const record = recordByEmployeeDate.get(`${emp.id}|${activeMobileIso}`);
+      return matchesSelectedOffice(emp, record, office.id);
+    }).length;
+    return acc;
+  }, {});
+
+  const mobileAllWorkingCount = mobileEmployeeRows.filter(
+    ({ status }) => !HIDDEN_MOBILE_STATUS_CODES.has(status.code)
+  ).length;
+
+  const mobileOfficeFilteredRows =
+    selectedMobileOfficeId === 'all'
+      ? mobileEmployeeRows
+      : mobileEmployeeRows.filter(({ emp }) => {
+          const record = recordByEmployeeDate.get(`${emp.id}|${activeMobileIso}`);
+          return matchesSelectedOffice(emp, record, selectedMobileOfficeId);
+        });
+
+  const mobileDayCounts = mobileOfficeFilteredRows.reduce(
     (acc, { status }) => {
       if (status.code === 'present' || status.code === 'late') {
         acc.present += 1;
@@ -459,9 +517,14 @@ export default function AttendanceMatrix({
     { present: 0, late: 0, off: 0, leave: 0, sick: 0, pending: 0, absent: 0 }
   );
 
-  const mobileWorkingRows = mobileEmployeeRows.filter(
+  const mobileWorkingRows = mobileOfficeFilteredRows.filter(
     ({ status }) => !HIDDEN_MOBILE_STATUS_CODES.has(status.code)
   );
+
+  const selectedMobileOfficeName =
+    selectedMobileOfficeId === 'all'
+      ? ''
+      : OFFICE_NAME_BY_ID.get(selectedMobileOfficeId) || '';
 
   const mobileDayHasStatus =
     employees.length > 0
@@ -581,49 +644,128 @@ export default function AttendanceMatrix({
                   <span className="matrix-mobile-today-tag">Hari ini</span>
                 )}
               </div>
-              <div className="matrix-mobile-summary-pills">
-                {mobileDayCounts.present > 0 && (
-                  <StatusBadge
-                    status="present"
-                    text={`${mobileDayCounts.present} Hadir${
-                      mobileDayCounts.late > 0
-                        ? ` (termasuk ${mobileDayCounts.late} Terlambat)`
-                        : ''
-                    }`}
-                  />
-                )}
-                {mobileDayCounts.off > 0 && (
-                  <StatusBadge status="off" text={`${mobileDayCounts.off} OFF`} />
-                )}
-                {mobileDayCounts.leave > 0 && (
-                  <StatusBadge status="leave" text={`${mobileDayCounts.leave} Cuti / Izin`} />
-                )}
-                {mobileDayCounts.sick > 0 && (
-                  <StatusBadge status="sick" text={`${mobileDayCounts.sick} Sakit`} />
-                )}
-                {mobileDayCounts.absent > 0 && (
-                  <StatusBadge status="absent" text={`${mobileDayCounts.absent} Tidak Hadir`} />
-                )}
-                {mobileDayCounts.pending > 0 && (
-                  <StatusBadge status="pending" text={`${mobileDayCounts.pending} Menunggu`} />
-                )}
-                {mobileDayCounts.present === 0 &&
-                  mobileDayCounts.off === 0 &&
-                  mobileDayCounts.leave === 0 &&
-                  mobileDayCounts.sick === 0 &&
-                  mobileDayCounts.absent === 0 &&
-                  mobileDayCounts.pending === 0 && (
-                    <span className="matrix-mobile-stat matrix-mobile-stat--empty">
-                      Belum ada catatan
-                    </span>
+              <div className="matrix-mobile-summary-bottom">
+                <div className="matrix-mobile-summary-pills">
+                  {mobileDayCounts.present > 0 && (
+                    <StatusBadge
+                      status="present"
+                      text={`${mobileDayCounts.present} Hadir${
+                        mobileDayCounts.late > 0
+                          ? ` (termasuk ${mobileDayCounts.late} Terlambat)`
+                          : ''
+                      }`}
+                    />
                   )}
+                  {mobileDayCounts.off > 0 && (
+                    <StatusBadge status="off" text={`${mobileDayCounts.off} OFF`} />
+                  )}
+                  {mobileDayCounts.leave > 0 && (
+                    <StatusBadge status="leave" text={`${mobileDayCounts.leave} Cuti / Izin`} />
+                  )}
+                  {mobileDayCounts.sick > 0 && (
+                    <StatusBadge status="sick" text={`${mobileDayCounts.sick} Sakit`} />
+                  )}
+                  {mobileDayCounts.absent > 0 && (
+                    <StatusBadge status="absent" text={`${mobileDayCounts.absent} Tidak Hadir`} />
+                  )}
+                  {mobileDayCounts.pending > 0 && (
+                    <StatusBadge status="pending" text={`${mobileDayCounts.pending} Menunggu`} />
+                  )}
+                  {mobileDayCounts.present === 0 &&
+                    mobileDayCounts.off === 0 &&
+                    mobileDayCounts.leave === 0 &&
+                    mobileDayCounts.sick === 0 &&
+                    mobileDayCounts.absent === 0 &&
+                    mobileDayCounts.pending === 0 && (
+                      <span className="matrix-mobile-stat matrix-mobile-stat--empty">
+                        Belum ada catatan
+                      </span>
+                    )}
+                </div>
+
+                <div ref={officeMenuRef} className="matrix-mobile-office-filter">
+                  <button
+                    type="button"
+                    className={`matrix-mobile-office-btn${
+                      selectedMobileOfficeId !== 'all' ? ' is-active' : ''
+                    }`}
+                    aria-haspopup="listbox"
+                    aria-expanded={isOfficeMenuOpen}
+                    onClick={() => setIsOfficeMenuOpen((open) => !open)}
+                  >
+                    <MapPinIcon />
+                    <span>{selectedMobileOfficeName || 'Filter Kantor'}</span>
+                    <svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 9 6 6 6-6" />
+                    </svg>
+                  </button>
+
+                  {isOfficeMenuOpen && (
+                    <div
+                      className="matrix-mobile-office-menu"
+                      role="listbox"
+                      aria-label="Pilih kantor untuk menyaring absensi"
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selectedMobileOfficeId === 'all'}
+                        className={`matrix-mobile-office-option${
+                          selectedMobileOfficeId === 'all' ? ' is-selected' : ''
+                        }`}
+                        onClick={() => {
+                          setSelectedMobileOfficeId('all');
+                          setIsOfficeMenuOpen(false);
+                        }}
+                      >
+                        <span>Semua Kantor</span>
+                        <span className="matrix-mobile-office-count">{mobileAllWorkingCount}</span>
+                      </button>
+                      {OFFICE_LIST.map((office) => {
+                        const isSelected = selectedMobileOfficeId === office.id;
+                        return (
+                          <button
+                            key={office.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            className={`matrix-mobile-office-option${
+                              isSelected ? ' is-selected' : ''
+                            }`}
+                            onClick={() => {
+                              setSelectedMobileOfficeId(office.id);
+                              setIsOfficeMenuOpen(false);
+                            }}
+                          >
+                            <span>{office.name}</span>
+                            <span className="matrix-mobile-office-count">
+                              {mobileOfficeCounts[office.id] || 0}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
             <div className="matrix-mobile-list">
               {mobileWorkingRows.length === 0 ? (
                 <div className="empty-state">
-                  Tidak ada karyawan yang terjadwal bekerja pada tanggal ini.
+                  {selectedMobileOfficeId !== 'all'
+                    ? `Belum ada karyawan tercatat di ${selectedMobileOfficeName} pada tanggal ini.`
+                    : 'Tidak ada karyawan yang terjadwal bekerja pada tanggal ini.'}
                 </div>
               ) : (
                 mobileWorkingRows.map(({ emp, status }) => {
