@@ -345,6 +345,45 @@ describe('getEmployeeDayStatus', () => {
     );
     expect(status.code).toBe('present');
   });
+
+  it('uses immutable array indexes safely and keeps the first duplicate record', () => {
+    const records = [
+      { employeeId: 'emp-1', date: '2026-12-21', status: 'Hadir', shiftId: 'pagi' },
+      { employeeId: 'emp-1', date: '2026-12-21', status: 'Terlambat' },
+      { employeeId: 'emp-2', date: '2026-12-21', status: 'Cuti' },
+    ];
+    const requests = [
+      {
+        employeeId: 'emp-1',
+        status: 'Disetujui',
+        type: 'Cuti',
+        startDate: '2026-12-22',
+        endDate: '2026-12-23',
+      },
+    ];
+    const first = getEmployeeDayStatus(employee, '2026-12-21', requests, records, undefined, '2026-12-20');
+    expect(first.label).toBe('Pagi');
+
+    // Array baru (immutable update ala React) memakai indeks baru.
+    const updatedRecords = [
+      { employeeId: 'emp-1', date: '2026-12-21', status: 'Terlambat' },
+    ];
+    expect(
+      getEmployeeDayStatus(employee, '2026-12-21', requests, updatedRecords, undefined, '2026-12-20')
+        .code
+    ).toBe('late');
+    expect(
+      getEmployeeDayStatus(employee, '2026-12-22', requests, updatedRecords, undefined, '2026-12-20')
+        .code
+    ).toBe('leave');
+
+    // Array di-mutasi in-place dengan panjang berbeda tetap dihitung ulang.
+    updatedRecords.push({ employeeId: 'emp-1', date: '2026-12-24', status: 'Sakit' });
+    expect(
+      getEmployeeDayStatus(employee, '2026-12-24', requests, updatedRecords, undefined, '2026-12-20')
+        .code
+    ).toBe('sick');
+  });
 });
 
 describe('getPeriodSummary', () => {

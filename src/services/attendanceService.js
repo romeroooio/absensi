@@ -239,6 +239,52 @@ export function getPresentShiftLabel(record) {
   return 'Hadir';
 }
 
+// Indeks cache per array (WeakMap): array state React bersifat immutable, jadi
+// matriks besar tidak perlu memindai ulang seluruh record untuk setiap sel.
+const attendanceIndexCache = new WeakMap();
+const requestIndexCache = new WeakMap();
+
+function buildAttendanceIndex(records) {
+  const index = new Map();
+  for (const item of records) {
+    if (!item?.employeeId || !item?.date) continue;
+    const key = `${item.employeeId}|${String(item.date).slice(0, 10)}`;
+    if (!index.has(key)) index.set(key, item);
+  }
+  return index;
+}
+
+function getAttendanceIndex(records) {
+  if (!Array.isArray(records)) return null;
+  let cached = attendanceIndexCache.get(records);
+  if (!cached || cached.length !== records.length) {
+    cached = { length: records.length, index: buildAttendanceIndex(records) };
+    attendanceIndexCache.set(records, cached);
+  }
+  return cached.index;
+}
+
+function buildRequestIndex(requests) {
+  const index = new Map();
+  for (const req of requests) {
+    if (!req?.employeeId) continue;
+    const list = index.get(req.employeeId);
+    if (list) list.push(req);
+    else index.set(req.employeeId, [req]);
+  }
+  return index;
+}
+
+function getEmployeeRequests(requests, employeeId) {
+  if (!Array.isArray(requests) || !employeeId) return [];
+  let cached = requestIndexCache.get(requests);
+  if (!cached || cached.length !== requests.length) {
+    cached = { length: requests.length, index: buildRequestIndex(requests) };
+    requestIndexCache.set(requests, cached);
+  }
+  return cached.index.get(employeeId) || [];
+}
+
 /**
  * Determine an employee's attendance/leave status for a given date and inspection time.
  */
@@ -253,9 +299,10 @@ export function getEmployeeDayStatus(
   const dateObj = parseIsoDate(dateIso);
   const weekday = dateObj.getDay();
 
-  const record = attendanceRecords.find(
-    (item) => item.date === dateIso && item.employeeId === employee.id
-  );
+  const recordIndex = getAttendanceIndex(attendanceRecords);
+  const record = recordIndex
+    ? recordIndex.get(`${employee.id}|${String(dateIso).slice(0, 10)}`)
+    : attendanceRecords.find((item) => item.date === dateIso && item.employeeId === employee.id);
 
   if (record) {
     if (record.status === 'Hadir') {
@@ -308,12 +355,9 @@ export function getEmployeeDayStatus(
   }
 
   // Check active approved or pending leave/sick request covering dateIso
-  const matchingRequests = requests.filter(
+  const matchingRequests = getEmployeeRequests(requests, employee.id).filter(
     (req) =>
-      req.employeeId === employee.id &&
-      req.status !== 'Ditolak' &&
-      dateIso >= req.startDate &&
-      dateIso <= req.endDate
+      req.status !== 'Ditolak' && dateIso >= req.startDate && dateIso <= req.endDate
   );
 
   const approvedReq = matchingRequests.find((req) => req.status === 'Disetujui');

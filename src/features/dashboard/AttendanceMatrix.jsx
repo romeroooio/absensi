@@ -365,9 +365,15 @@ export default function AttendanceMatrix({
   const [isOfficeMenuOpen, setIsOfficeMenuOpen] = useState(false);
   const [openCellMenu, setOpenCellMenu] = useState(null);
   const [savingCellKey, setSavingCellKey] = useState('');
+  const [confirmResetCell, setConfirmResetCell] = useState(false);
+  const savingCellRef = useRef(false);
   const officeMenuRef = useRef(null);
   const cellMenuRef = useRef(null);
   const todayDayNum = Number(todayIso?.slice(-2)) || '';
+
+  useEffect(() => {
+    if (!openCellMenu) setConfirmResetCell(false);
+  }, [openCellMenu]);
 
   useEffect(() => {
     if (!openCellMenu) return undefined;
@@ -424,13 +430,18 @@ export default function AttendanceMatrix({
     };
   }, [isOfficeMenuOpen]);
 
-  const recordByEmployeeDate = new Map(
-    (attendanceRecords || []).map((record) => [`${record.employeeId}|${record.date}`, record])
+  const recordByEmployeeDate = useMemo(
+    () =>
+      new Map(
+        (attendanceRecords || []).map((record) => [`${record.employeeId}|${record.date}`, record])
+      ),
+    [attendanceRecords]
   );
 
   const openMenuForCell = (event, emp, iso, statusCode) => {
     if (!canEditCells || !onQuickUpdateAttendance) return;
     const cellKey = `${emp.id}|${iso}`;
+    setConfirmResetCell(false);
     if (openCellMenu && `${openCellMenu.emp.id}|${openCellMenu.iso}` === cellKey) {
       setOpenCellMenu(null);
       return;
@@ -454,7 +465,7 @@ export default function AttendanceMatrix({
   };
 
   const handleSelectCellStatus = async (option) => {
-    if (!openCellMenu || !onQuickUpdateAttendance || savingCellKey) return;
+    if (!openCellMenu || !onQuickUpdateAttendance || savingCellKey || savingCellRef.current) return;
     const { emp, iso, record } = openCellMenu;
     const cellKey = `${emp.id}|${iso}`;
     const isAttendanceStatus = option.status === 'Hadir' || option.status === 'Terlambat';
@@ -498,27 +509,39 @@ export default function AttendanceMatrix({
           source: 'manual',
         };
 
+    savingCellRef.current = true;
     setSavingCellKey(cellKey);
     try {
       await onQuickUpdateAttendance(payload);
       setOpenCellMenu(null);
+      setConfirmResetCell(false);
     } catch {
       // Toast error ditangani oleh handler di App.jsx
     } finally {
+      savingCellRef.current = false;
       setSavingCellKey('');
     }
   };
 
   const handleResetCell = async () => {
-    if (!openCellMenu?.record?.id || !onQuickDeleteAttendance || savingCellKey) return;
+    if (!openCellMenu?.record?.id || !onQuickDeleteAttendance || savingCellKey || savingCellRef.current) {
+      return;
+    }
+    if (!confirmResetCell) {
+      setConfirmResetCell(true);
+      return;
+    }
     const cellKey = `${openCellMenu.emp.id}|${openCellMenu.iso}`;
+    savingCellRef.current = true;
     setSavingCellKey(cellKey);
     try {
       await onQuickDeleteAttendance(openCellMenu.record);
       setOpenCellMenu(null);
+      setConfirmResetCell(false);
     } catch {
       // Toast error ditangani oleh handler di App.jsx
     } finally {
+      savingCellRef.current = false;
       setSavingCellKey('');
     }
   };
@@ -627,20 +650,23 @@ export default function AttendanceMatrix({
     ? selectedMobileIso
     : days[0].iso;
 
-  const mobileEmployeeRows =
-    employees.length > 0
-      ? employees.map((emp) => ({
-          emp,
-          status: getEmployeeDayStatus(
+  const mobileEmployeeRows = useMemo(
+    () =>
+      employees.length > 0
+        ? employees.map((emp) => ({
             emp,
-            activeMobileIso,
-            requests,
-            attendanceRecords,
-            undefined,
-            todayIso
-          ),
-        }))
-      : [];
+            status: getEmployeeDayStatus(
+              emp,
+              activeMobileIso,
+              requests,
+              attendanceRecords,
+              undefined,
+              todayIso
+            ),
+          }))
+        : [],
+    [employees, activeMobileIso, requests, attendanceRecords, todayIso]
+  );
 
   const mobileOfficeCounts = OFFICE_LIST.reduce((acc, office) => {
     acc[office.id] = mobileEmployeeRows.filter(({ emp, status }) => {
@@ -687,23 +713,26 @@ export default function AttendanceMatrix({
       ? ''
       : OFFICE_NAME_BY_ID.get(selectedMobileOfficeId) || '';
 
-  const mobileDayHasStatus =
-    employees.length > 0
-      ? days.reduce((acc, day) => {
-          acc[day.iso] = employees.some((emp) => {
-            const st = getEmployeeDayStatus(
-              emp,
-              day.iso,
-              requests,
-              attendanceRecords,
-              undefined,
-              todayIso
-            );
-            return st.code !== 'not-yet';
-          });
-          return acc;
-        }, {})
-      : {};
+  const mobileDayHasStatus = useMemo(
+    () =>
+      employees.length > 0
+        ? days.reduce((acc, day) => {
+            acc[day.iso] = employees.some((emp) => {
+              const st = getEmployeeDayStatus(
+                emp,
+                day.iso,
+                requests,
+                attendanceRecords,
+                undefined,
+                todayIso
+              );
+              return st.code !== 'not-yet';
+            });
+            return acc;
+          }, {})
+        : {},
+    [employees, days, requests, attendanceRecords, todayIso]
+  );
 
   return (
     <section className="panel matrix-panel" aria-label="Rekap Kehadiran dan Jadwal Karyawan">
@@ -1234,7 +1263,11 @@ export default function AttendanceMatrix({
             onClick={handleResetCell}
           >
             <span>
-              {openCellMenu.record?.id ? 'Hapus / Reset' : 'Sudah Default'}
+              {openCellMenu.record?.id
+                ? confirmResetCell
+                  ? 'Yakin? Ketuk Lagi untuk Hapus'
+                  : 'Hapus / Reset'
+                : 'Sudah Default'}
             </span>
           </button>
         </div>
