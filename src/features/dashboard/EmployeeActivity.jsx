@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
-import { formatShortDateId } from '../../services/attendanceService.js';
+import { formatShortDateId, getTodayIso } from '../../services/attendanceService.js';
 
 const SHIFT_NAME_BY_CODE = {
   pagi: 'Shift Pagi',
@@ -26,26 +27,47 @@ function formatDisplayTime(hhmm) {
 }
 
 export default function EmployeeActivity({ attendanceRecords }) {
-  const activities = [...attendanceRecords]
-    .filter((record) => record.checkInTime || record.checkOutTime)
-    .sort((a, b) => {
-      const dateCompare = String(b.date || '').localeCompare(String(a.date || ''));
-      if (dateCompare !== 0) return dateCompare;
-      return String(b.checkInTime || '').localeCompare(String(a.checkInTime || ''));
-    });
+  const [todayIso, setTodayIso] = useState(() => getTodayIso());
+
+  useEffect(() => {
+    const syncToday = () => {
+      const next = getTodayIso();
+      setTodayIso((prev) => (prev === next ? prev : next));
+    };
+    const intervalId = setInterval(syncToday, 30000);
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') syncToday();
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
+
+  const activities = [...(attendanceRecords || [])]
+    .filter(
+      (record) =>
+        record.date === todayIso && (record.checkInTime || record.checkOutTime)
+    )
+    .sort((a, b) =>
+      String(b.checkInTime || b.checkOutTime || '').localeCompare(
+        String(a.checkInTime || a.checkOutTime || '')
+      )
+    );
 
   return (
     <section className="panel scroll-panel" aria-label="Aktivitas Karyawan">
       <div className="panel-header">
         <div>
           <h2>Aktivitas Karyawan</h2>
-          <p>Catatan check-in dan check-out terbaru</p>
+          <p>Catatan check-in dan check-out hari ini · {formatShortDateId(todayIso)}</p>
         </div>
       </div>
 
       {activities.length === 0 ? (
         <div className="empty-state">
-          Belum ada aktivitas check-in. Data dari halaman absensi /absen akan tampil di sini.
+          Belum ada aktivitas check-in hari ini. Daftar otomatis reset setiap pukul 00.00 WITA.
         </div>
       ) : (
         <div
