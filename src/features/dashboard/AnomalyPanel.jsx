@@ -63,6 +63,7 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
   const [auditOpen, setAuditOpen] = useState(false);
   const [auditLogs, setAuditLogs] = useState(null);
   const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
 
   const hasFindings = summary.totalFlagged > 0;
 
@@ -74,10 +75,12 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
   const handleRefreshAudit = async () => {
     if (auditLoading) return;
     setAuditLoading(true);
+    setAuditError('');
     try {
       setAuditLogs(await fetchAttendanceAuditLogs({ limit: 50 }));
     } catch {
-      setAuditLogs([]);
+      setAuditLogs(null);
+      setAuditError('Riwayat edit manual belum dapat dimuat. Periksa koneksi lalu coba lagi.');
     } finally {
       setAuditLoading(false);
     }
@@ -234,6 +237,18 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
             <p role="status" aria-live="polite">
               Memuat riwayat edit…
             </p>
+          ) : auditError ? (
+            <div className="field-error" role="alert">
+              {auditError}{' '}
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={handleRefreshAudit}
+                disabled={auditLoading}
+              >
+                Coba Lagi
+              </button>
+            </div>
           ) : !auditLogs || auditLogs.length === 0 ? (
             <p className="anomaly-empty">Belum ada riwayat edit manual.</p>
           ) : (

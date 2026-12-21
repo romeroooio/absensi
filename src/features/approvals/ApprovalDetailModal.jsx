@@ -4,7 +4,13 @@ import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { countDurationDays, formatFullDateId, formatShortDateId } from '../../services/attendanceService.js';
 import { mapUserError } from '../../utils/errorMessages.js';
 
-export default function ApprovalDetailModal({ request, isOpen, onClose, onDecision }) {
+export default function ApprovalDetailModal({
+  request,
+  isOpen,
+  onClose,
+  onDecision,
+  attendanceRecords = [],
+}) {
   const [note, setNote] = useState(request?.decisionNote || '');
   const [error, setError] = useState('');
   const [submittingDecision, setSubmittingDecision] = useState(null);
@@ -28,8 +34,27 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
           ? formatFullDateId(request.startDate)
           : `${formatShortDateId(request.startDate)} – ${formatShortDateId(request.endDate)}`;
 
+  // Approval izin terlambat menulis baris 'Terlambat' lewat ON CONFLICT. Bila HR
+  // sudah punya catatan manual lain pada tanggal itu (Cuti/Izin/Sakit/OFF/Tidak Hadir/Hadir),
+  // jangan sampai catatan tersebut tertimpa.
+  const conflictingAttendanceRecord = isLateRequest
+    ? (attendanceRecords || []).find(
+        (record) =>
+          record.employeeId === request.employeeId &&
+          record.date === request.attendanceDate &&
+          (record.status !== 'Terlambat' || Boolean(record.checkInTime))
+      )
+    : null;
+  const isLateApprovalBlocked = Boolean(conflictingAttendanceRecord);
+
   const handleApprove = async () => {
     if (isSubmitting) return;
+    if (isLateApprovalBlocked) {
+      setError(
+        `Tidak dapat menyetujui: sudah ada catatan ${conflictingAttendanceRecord.status} pada tanggal tersebut. Ubah/hapus catatan di Matriks Absensi terlebih dahulu.`
+      );
+      return;
+    }
     setError('');
     setSubmittingDecision('approve');
     try {
@@ -103,9 +128,18 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
               type="button"
               className={`btn btn-success${submittingDecision === 'approve' ? ' btn--loading' : ''}`}
               onClick={handleApprove}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isLateApprovalBlocked}
+              title={
+                isLateApprovalBlocked
+                  ? 'Ubah atau hapus catatan absensi hari tersebut terlebih dahulu'
+                  : undefined
+              }
             >
-              {submittingDecision === 'approve' ? 'Menyimpan...' : 'Setujui'}
+              {submittingDecision === 'approve'
+                ? 'Menyimpan...'
+                : isLateApprovalBlocked
+                  ? 'Setujui (Terblokir)'
+                  : 'Setujui'}
             </button>
           </>
         ) : (
@@ -202,12 +236,24 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
                 </div>
               </div>
             </div>
-            {request.status === 'Menunggu' && (
+            {request.status === 'Menunggu' && !isLateApprovalBlocked && (
               <p className="modal-info-meta" style={{ margin: 0 }}>
                 Menyetujui pengajuan ini akan otomatis mencatat status{' '}
                 <strong>Terlambat</strong> pada hari tersebut agar karyawan dapat melakukan
                 check-out.
               </p>
+            )}
+            {isLateApprovalBlocked && (
+              <div className="device-conflict-alert" role="alert">
+                <strong>Catatan Absensi Sudah Ada</strong>
+                <p>
+                  Tanggal {formatFullDateId(request.attendanceDate)} sudah memiliki catatan{' '}
+                  <strong>{conflictingAttendanceRecord.status}</strong>. Menyetujui izin
+                  terlambat akan menimpa catatan tersebut, sehingga tombol Setujui dikunci. Ubah
+                  atau hapus catatan di Matriks Absensi terlebih dahulu, lalu tinjau ulang
+                  pengajuan ini.
+                </p>
+              </div>
             )}
           </>
         ) : (

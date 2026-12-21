@@ -794,12 +794,28 @@ describe('leave decisions, audit logs, and device verification', () => {
     ).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DECIDED' });
   });
 
-  it('returns an empty audit log list when the table is missing or errors', async () => {
+  it('returns an empty audit log list when the table is missing or access is denied', async () => {
     queryHandler = () => ({
       data: null,
       error: { code: '42P01', message: 'relation attendance_audit_logs does not exist' },
     });
     await expect(fetchAttendanceAuditLogs()).resolves.toEqual([]);
+
+    queryHandler = () => ({
+      data: null,
+      error: { code: '42501', message: 'permission denied for table attendance_audit_logs' },
+    });
+    await expect(fetchAttendanceAuditLogs()).resolves.toEqual([]);
+  });
+
+  it('propagates real audit log errors instead of pretending the list is empty', async () => {
+    queryHandler = () => ({
+      data: null,
+      error: { code: '08006', message: 'connection failure' },
+    });
+    await expect(fetchAttendanceAuditLogs()).rejects.toMatchObject({
+      message: 'connection failure',
+    });
   });
 
   it('subscribes to scoped absen tables and unsubscribes with a unique channel', () => {

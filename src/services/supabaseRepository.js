@@ -557,8 +557,9 @@ export async function fetchAttendanceRecords({
   return rows.map(mapAttendanceFromDb);
 }
 
-// Riwayat edit manual HR (Anti-Fraud Fase 1). Gagal-lembut ke [] bila tabel
-// audit belum ada (pra-migrasi 20261228) atau pemanggil bukan Manajer/HR.
+// Riwayat edit manual HR (Anti-Fraud Fase 1). Gagal-lembut ke [] hanya bila tabel
+// audit belum ada (pra-migrasi 20261228) atau akses ditolak; error jaringan nyata
+// dilempar agar UI tidak menampilkan "belum ada riwayat" secara keliru.
 export async function fetchAttendanceAuditLogs({ limit = 50 } = {}) {
   try {
     const client = assertClient();
@@ -569,10 +570,24 @@ export async function fetchAttendanceAuditLogs({ limit = 50 } = {}) {
       .order('created_at', { ascending: false })
       .limit(safeLimit);
 
-    if (error) return [];
+    if (error) {
+      const code = String(error.code || '').trim().toUpperCase();
+      if (code === '42P01' || code === 'PGRST205' || code === '42501') return [];
+      throw error;
+    }
     return (data || []).map(mapAttendanceAuditLogFromDb);
-  } catch {
-    return [];
+  } catch (err) {
+    const code = String(err?.code || '').trim().toUpperCase();
+    const message = String(err?.message || '');
+    if (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      code === '42501' ||
+      message.includes('does not exist')
+    ) {
+      return [];
+    }
+    throw err;
   }
 }
 
