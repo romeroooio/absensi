@@ -114,39 +114,42 @@ export default function AnomalyPanel({ records, employees = [], todayIso }) {
               : 'Tidak ada catatan absensi yang memerlukan tinjauan keamanan pada periode ini.'}
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-sm anomaly-audit-toggle"
-          aria-expanded={auditOpen}
-          aria-controls="anomaly-audit-panel"
-          onClick={handleToggleAudit}
-        >
-          <span>Riwayat Edit Manual HR</span>
-          <span aria-hidden="true">{auditOpen ? '−' : '+'}</span>
-        </button>
+        <div className="anomaly-panel-actions">
+          {hasFindings && (
+            <select
+              className="select-control anomaly-filter-select"
+              aria-label="Saring temuan keamanan"
+              value={activeFilter}
+              onChange={(e) => setActiveFilter(e.target.value)}
+            >
+              {FILTERS.map((filter) => {
+                const count =
+                  filter.code === 'all'
+                    ? summary.totalFlagged
+                    : (summary.countsByFlag[filter.code] || 0);
+                return (
+                  <option key={filter.code} value={filter.code}>
+                    {filter.label} ({count})
+                  </option>
+                );
+              })}
+            </select>
+          )}
+          <button
+            type="button"
+            className="btn btn-sm anomaly-audit-toggle"
+            aria-expanded={auditOpen}
+            aria-controls="anomaly-audit-panel"
+            onClick={handleToggleAudit}
+          >
+            <span>Riwayat Edit Manual HR</span>
+            <span aria-hidden="true">{auditOpen ? '−' : '+'}</span>
+          </button>
+        </div>
       </div>
 
       {hasFindings && (
         <>
-          <div className="anomaly-filters" role="group" aria-label="Saring temuan keamanan">
-            {FILTERS.map((filter) => {
-              const count =
-                filter.code === 'all' ? summary.totalFlagged : (summary.countsByFlag[filter.code] || 0);
-              const isActive = activeFilter === filter.code;
-              return (
-                <button
-                  key={filter.code}
-                  type="button"
-                  className={`anomaly-filter-pill${isActive ? ' is-active' : ''}`}
-                  aria-pressed={isActive}
-                  onClick={() => setActiveFilter(filter.code)}
-                >
-                  {filter.label} · {count}
-                </button>
-              );
-            })}
-          </div>
-
           {filteredItems.length === 0 ? (
             <p className="anomaly-empty">Tidak ada temuan pada saringan ini.</p>
           ) : (
