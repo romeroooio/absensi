@@ -15,7 +15,6 @@ import {
   getRecapPeriodStartIso,
   getTodayIso,
   getWitaParts,
-  isTimeBeforeOrEqual,
   parseIsoDate,
 } from './attendanceService.js';
 
@@ -509,11 +508,5 @@ describe('countDurationDays, getInitials, tenure', () => {
     expect(calculateWorkTenure('', '2026-12-22')).toBeNull();
     expect(calculateWorkTenure('2026-02-30', '2026-12-22')).toBeNull();
     expect(formatWorkTenure(null)).toBe('');
-  });
-
-  it('compares HH:MM strings defensively', () => {
-    expect(isTimeBeforeOrEqual('08:00', '08:30')).toBe(true);
-    expect(isTimeBeforeOrEqual('09:00', '08:30')).toBe(false);
-    expect(isTimeBeforeOrEqual('', '08:30')).toBe(false);
   });
 });

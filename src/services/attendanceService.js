@@ -211,11 +211,6 @@ export function countDurationDays(startDateStr, endDateStr) {
   return Math.max(1, diff);
 }
 
-export function isTimeBeforeOrEqual(timeA, timeB) {
-  if (!timeA || !timeB) return false;
-  return timeA <= timeB;
-}
-
 export function getInitials(name) {
   const parts = String(name || '')
     .trim()
@@ -408,62 +403,6 @@ export function getEmployeeDayStatus(
     code: 'not-yet',
     label: 'Terjadwal',
     detail: 'Hari kerja',
-  };
-}
-
-export function getMonthlySummary(
-  employee,
-  year,
-  monthIndex,
-  requests,
-  attendanceRecords = [],
-  todayIso = getTodayIso()
-) {
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  let presentDays = 0;
-  let offDays = 0;
-  let approvedLeaveDays = 0;
-  const calendarDays = [];
-
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const dateObj = new Date(year, monthIndex, day);
-    const iso = formatIsoDate(dateObj);
-    const status = getEmployeeDayStatus(
-      employee,
-      iso,
-      requests,
-      attendanceRecords,
-      '23:59',
-      todayIso
-    );
-
-    if (status.code === 'present' || status.code === 'late') presentDays += 1;
-    if (status.code === 'off') offDays += 1;
-    if (
-      status.code === 'leave' &&
-      iso.startsWith(`${year}-${String(monthIndex + 1).padStart(2, '0')}`)
-    ) {
-      approvedLeaveDays += 1;
-    }
-
-    calendarDays.push({
-      day,
-      iso,
-      weekday: dateObj.getDay(),
-      status,
-    });
-  }
-
-  const leaveQuota = Number(employee.leaveQuota) || 0;
-  const usedLeave = Number(employee.usedLeave) || 0;
-  const remainingLeave = Math.max(0, leaveQuota - usedLeave);
-
-  return {
-    presentDays,
-    offDays,
-    remainingLeave,
-    approvedLeaveDays,
-    calendarDays,
   };
 }
 
