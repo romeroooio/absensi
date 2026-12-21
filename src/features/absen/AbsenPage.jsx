@@ -395,6 +395,10 @@ export default function AbsenPage({
   }, [officeId]);
 
   useEffect(() => {
+    if (isGeofenceRequired) setGeoSyncError(false);
+  }, [isGeofenceRequired]);
+
+  useEffect(() => {
     if (!officeId || isLoading || !sessionUserId || !currentEmployeeId) {
       setDeviceState({
         status: 'idle',
@@ -584,6 +588,8 @@ export default function AbsenPage({
 
   useEffect(() => {
     const handleResume = () => {
+      // Jangan membatalkan pembacaan GPS yang sedang dipakai submit aktif.
+      if (submittingRef.current || submittingLateReqRef.current) return;
       setNow(new Date());
       setGeoState({
         status: 'idle',
@@ -687,7 +693,10 @@ export default function AbsenPage({
           geoState.capturedAt &&
           Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
         const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
-        if (!latestGeo) return;
+        if (!latestGeo) {
+          setActionError('Pembacaan lokasi diperbarui. Tekan tombol Check-in sekali lagi untuk melanjutkan.');
+          return;
+        }
         if (latestGeo.status !== 'inside') {
           setActionError(
             latestGeo.message || `Anda harus berada di dalam radius ${office.name} untuk check-in.`
@@ -715,6 +724,7 @@ export default function AbsenPage({
         coords: coordsForSubmit,
         deviceId,
       });
+      setGeoSyncError(false);
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
       if (
@@ -768,7 +778,10 @@ export default function AbsenPage({
         // Check-out selalu membaca GPS baru agar koordinat tidak identik dengan cache
         // check-in (yang dapat memicu flag IDENTICAL_COORDS) dan memastikan posisi terkini.
         const latestGeo = await checkOfficeLocation();
-        if (!latestGeo) return;
+        if (!latestGeo) {
+          setActionError('Pembacaan lokasi diperbarui. Tekan tombol Check-out sekali lagi untuk melanjutkan.');
+          return;
+        }
         if (latestGeo.status !== 'inside') {
           setActionError(
             latestGeo.message || `Anda harus berada di dalam radius ${office.name} untuk check-out.`
@@ -789,6 +802,7 @@ export default function AbsenPage({
         coords: coordsForSubmit,
         deviceId,
       });
+      setGeoSyncError(false);
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
       if (

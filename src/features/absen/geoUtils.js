@@ -377,11 +377,21 @@ export function evaluateOfficeGeofence(office, coords) {
 }
 
 /**
- * True bila bacaan GPS sudah cukup akurat untuk dihentikan lebih awal:
- * di dalam radius (allowed) atau sudah jelas di luar radius (outside_radius).
- * Bacaan dengan akurasi rendah/invalid tetap ditunggu sampai timeout.
+ * True bila bacaan GPS sudah cukup pasti untuk dihentikan lebih awal:
+ * di dalam radius, atau di luar radius dengan margin akurasi yang jelas
+ * (jarak - akurasi > radius). Bacaan di luar radius tetapi masih dekat batas
+ * dengan akurasi kasar tetap ditunggu sampai timeout supaya tidak salah
+ * memblokir karyawan yang sebenarnya berada di dalam area.
  */
 export function isGeofenceFixFinal(office, coords) {
   const result = evaluateOfficeGeofence(office, coords);
-  return result.allowed || result.reason === 'outside_radius';
+  if (result.allowed) return true;
+  if (result.reason !== 'outside_radius') return false;
+  const distance = Number(result.distanceMeters);
+  const accuracy = Number(result.accuracyMeters);
+  const radius = Number(result.radiusMeters);
+  if (!Number.isFinite(distance) || !Number.isFinite(accuracy) || !Number.isFinite(radius)) {
+    return false;
+  }
+  return distance - accuracy > radius;
 }

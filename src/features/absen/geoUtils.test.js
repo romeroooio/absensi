@@ -233,13 +233,24 @@ describe('evaluateOfficeGeofence', () => {
 });
 
 describe('isGeofenceFixFinal', () => {
-  it('stops early for an accurate inside or outside reading', () => {
+  it('stops early for an accurate inside or clearly outside reading', () => {
     expect(isGeofenceFixFinal(OFFICE, { latitude: -8.65, longitude: 115.21, accuracy: 20 })).toBe(
       true
     );
     expect(isGeofenceFixFinal(OFFICE, { latitude: -8.641, longitude: 115.21, accuracy: 20 })).toBe(
       true
     );
+  });
+
+  it('keeps waiting for a coarse reading just outside the radius edge', () => {
+    // ~133 m dari kantor, akurasi ±120 m: belum cukup pasti untuk memblokir.
+    expect(
+      isGeofenceFixFinal(OFFICE, { latitude: -8.6488, longitude: 115.21, accuracy: 120 })
+    ).toBe(false);
+    // Bacaan yang sama dengan akurasi ±20 m sudah jelas di luar radius 75 m.
+    expect(
+      isGeofenceFixFinal(OFFICE, { latitude: -8.6488, longitude: 115.21, accuracy: 20 })
+    ).toBe(true);
   });
 
   it('keeps waiting for low accuracy, invalid, or missing readings', () => {
