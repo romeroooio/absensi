@@ -4954,7 +4954,6 @@ html:has(.absen-shell) {
   }
 
   .kpi-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 10px;
   }
 
@@ -4982,6 +4981,14 @@ html:has(.absen-shell) {
 
   .calendar-mobile-legend {
     row-gap: 10px;
+  }
+}
+
+/* KPI dua kolom hanya untuk layar >=420px; di bawahnya tetap satu kolom
+   agar badge status yang nowrap tidak overflow di HP 320–390px. */
+@media (min-width: 420px) and (max-width: 560px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
