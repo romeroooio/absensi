@@ -46,6 +46,14 @@ const MATRIX_QUICK_STATUS_OPTIONS = [
   { id: 'off', status: 'OFF', shiftId: null, shiftLabel: null, code: 'off', label: 'OFF' },
   { id: 'cuti', status: 'Cuti', shiftId: null, shiftLabel: null, code: 'leave', label: 'Cuti' },
   { id: 'sakit', status: 'Sakit', shiftId: null, shiftLabel: null, code: 'sick', label: 'Sakit' },
+  {
+    id: 'tidak-hadir',
+    status: 'Tidak Hadir',
+    shiftId: null,
+    shiftLabel: null,
+    code: 'absent',
+    label: 'Tidak Hadir',
+  },
 ];
 
 function getCurrentWitaHHMM() {
@@ -451,7 +459,7 @@ export default function AttendanceMatrix({
     const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
     const isCompactViewport = viewportW <= 768;
     const menuWidth = isCompactViewport ? Math.min(280, viewportW - 24) : 196;
-    const estimatedHeight = isCompactViewport ? 440 : 336;
+    const estimatedHeight = isCompactViewport ? 500 : 390;
     const openUpward =
       rect.bottom + estimatedHeight > viewportH && rect.top > estimatedHeight;
     const top = openUpward
@@ -710,6 +718,68 @@ export default function AttendanceMatrix({
     ({ status }) => !HIDDEN_MOBILE_STATUS_CODES.has(status.code)
   );
 
+  const mobileNonWorkingRows = mobileOfficeFilteredRows.filter(({ status }) =>
+    HIDDEN_MOBILE_STATUS_CODES.has(status.code)
+  );
+
+  const renderMobileRow = ({ emp, status }) => {
+    const isQuietEmpty = status.code === 'not-yet' && status.label !== 'Belum';
+    const anomaly = getCellAnomaly(emp.id, activeMobileIso);
+    const record = recordByEmployeeDate.get(`${emp.id}|${activeMobileIso}`);
+    const subtitle = getMobileRowSubtitle(emp, record);
+    const isMenuOpenForRow = Boolean(
+      openCellMenu && openCellMenu.emp.id === emp.id && openCellMenu.iso === activeMobileIso
+    );
+    return (
+      <div key={emp.id} className="matrix-mobile-row">
+        <div className="matrix-mobile-emp">
+          <div className="avatar-circle" aria-hidden="true">
+            <DefaultAvatar />
+          </div>
+          <div className="matrix-mobile-emp-text">
+            <span className="matrix-emp-name" title={emp.name}>
+              {emp.name}
+            </span>
+            <span className="matrix-emp-meta" title={subtitle}>
+              {subtitle}
+            </span>
+          </div>
+        </div>
+        <div className="matrix-mobile-status-slot">
+          {canEditCells && onQuickUpdateAttendance ? (
+            <button
+              type="button"
+              className={`matrix-mobile-status-btn${isMenuOpenForRow ? ' is-open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={isMenuOpenForRow}
+              title={`Ubah status ${emp.name}`}
+              onClick={(event) => openMenuForCell(event, emp, activeMobileIso, status.code)}
+            >
+              {isQuietEmpty ? (
+                <span className="matrix-empty-dash" aria-label={status.label}>
+                  —
+                </span>
+              ) : (
+                <StatusBadge status={status.code} text={status.label} />
+              )}
+            </button>
+          ) : isQuietEmpty ? (
+            <span
+              className="matrix-empty-dash"
+              title={status.label}
+              aria-label={status.label}
+            >
+              —
+            </span>
+          ) : (
+            <StatusBadge status={status.code} text={status.label} />
+          )}
+          <AnomalyFlagIndicator anomaly={anomaly} />
+        </div>
+      </div>
+    );
+  };
+
   const selectedMobileOfficeName =
     selectedMobileOfficeId === 'all'
       ? ''
@@ -960,74 +1030,20 @@ export default function AttendanceMatrix({
                     : 'Tidak ada karyawan yang terjadwal bekerja pada tanggal ini.'}
                 </div>
               ) : (
-                mobileWorkingRows.map(({ emp, status }) => {
-                  const isQuietEmpty = status.code === 'not-yet' && status.label !== 'Belum';
-                  const anomaly = getCellAnomaly(emp.id, activeMobileIso);
-                  const record = recordByEmployeeDate.get(`${emp.id}|${activeMobileIso}`);
-                  const subtitle = getMobileRowSubtitle(emp, record);
-                  return (
-                    <div key={emp.id} className="matrix-mobile-row">
-                      <div className="matrix-mobile-emp">
-                        <div className="avatar-circle" aria-hidden="true">
-                          <DefaultAvatar />
-                        </div>
-                        <div className="matrix-mobile-emp-text">
-                          <span className="matrix-emp-name" title={emp.name}>
-                            {emp.name}
-                          </span>
-                          <span className="matrix-emp-meta" title={subtitle}>
-                            {subtitle}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="matrix-mobile-status-slot">
-                        {canEditCells && onQuickUpdateAttendance ? (
-                          <button
-                            type="button"
-                            className={`matrix-mobile-status-btn${
-                              openCellMenu &&
-                              openCellMenu.emp.id === emp.id &&
-                              openCellMenu.iso === activeMobileIso
-                                ? ' is-open'
-                                : ''
-                            }`}
-                            aria-haspopup="menu"
-                            aria-expanded={Boolean(
-                              openCellMenu &&
-                                openCellMenu.emp.id === emp.id &&
-                                openCellMenu.iso === activeMobileIso
-                            )}
-                            title={`Ubah status ${emp.name}`}
-                            onClick={(event) =>
-                              openMenuForCell(event, emp, activeMobileIso, status.code)
-                            }
-                          >
-                            {isQuietEmpty ? (
-                              <span className="matrix-empty-dash" aria-label={status.label}>
-                                —
-                              </span>
-                            ) : (
-                              <StatusBadge status={status.code} text={status.label} />
-                            )}
-                          </button>
-                        ) : isQuietEmpty ? (
-                          <span
-                            className="matrix-empty-dash"
-                            title={status.label}
-                            aria-label={status.label}
-                          >
-                            —
-                          </span>
-                        ) : (
-                          <StatusBadge status={status.code} text={status.label} />
-                        )}
-                        <AnomalyFlagIndicator anomaly={anomaly} />
-                      </div>
-                    </div>
-                  );
-                })
+                mobileWorkingRows.map(renderMobileRow)
               )}
             </div>
+
+            {mobileNonWorkingRows.length > 0 && (
+              <>
+                <p className="matrix-mobile-group-label">
+                  OFF / Cuti / Sakit / Tidak Hadir · {mobileNonWorkingRows.length}
+                </p>
+                <div className="matrix-mobile-list matrix-mobile-list--muted">
+                  {mobileNonWorkingRows.map(renderMobileRow)}
+                </div>
+              </>
+            )}
           </div>
 
           <div
