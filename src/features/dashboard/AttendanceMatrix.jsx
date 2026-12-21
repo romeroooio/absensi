@@ -9,9 +9,47 @@ import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import { ChevronLeftIcon, ChevronRightIcon } from '../../components/common/Icons.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { getRecordAnomalyDetails } from '../../utils/anomalyUtils.js';
+import { OFFICE_LIST } from '../absen/shiftConfig.js';
 
 const EMPLOYEE_COLUMN_WIDTH = 256;
 const DAY_COLUMN_WIDTH = 104;
+
+const SHIFT_NAME_BY_CODE = {
+  pagi: 'Shift Pagi',
+  mid: 'Shift Mid',
+  sore: 'Shift Sore',
+  'pagi-sore': 'Shift Pagi dan Sore',
+};
+
+const OFFICE_NAME_BY_ID = new Map(OFFICE_LIST.map((office) => [office.id, office.name]));
+
+const HIDDEN_MOBILE_STATUS_CODES = new Set(['off', 'leave', 'sick', 'absent']);
+
+function formatMobileShift(record) {
+  const code = String(record?.shiftId || '').trim().toLowerCase();
+  if (code && SHIFT_NAME_BY_CODE[code]) {
+    return SHIFT_NAME_BY_CODE[code];
+  }
+  const rawLabel = String(record?.shiftLabel || '')
+    .replace(/\s*\([^)]*\)\s*$/, '')
+    .trim();
+  if (!rawLabel) return '';
+  return /^shift\b/i.test(rawLabel) ? rawLabel : `Shift ${rawLabel}`;
+}
+
+function getMobileRowSubtitle(emp, record) {
+  const shiftText = formatMobileShift(record);
+  const officeName =
+    record?.office ||
+    OFFICE_NAME_BY_ID.get(record?.officeId) ||
+    OFFICE_NAME_BY_ID.get(emp?.officeId) ||
+    '';
+
+  if (shiftText && officeName) return `${shiftText} · ${officeName}`;
+  if (shiftText) return shiftText;
+  if (officeName) return officeName;
+  return 'Belum check-in';
+}
 
 function CalendarDateIcon({ bounceKey, todayDayNum }) {
   const isPopping = bounceKey > 0;
@@ -421,6 +459,10 @@ export default function AttendanceMatrix({
     { present: 0, late: 0, off: 0, leave: 0, sick: 0, pending: 0, absent: 0 }
   );
 
+  const mobileWorkingRows = mobileEmployeeRows.filter(
+    ({ status }) => !HIDDEN_MOBILE_STATUS_CODES.has(status.code)
+  );
+
   const mobileDayHasStatus =
     employees.length > 0
       ? days.reduce((acc, day) => {
@@ -579,41 +621,49 @@ export default function AttendanceMatrix({
             </div>
 
             <div className="matrix-mobile-list">
-              {mobileEmployeeRows.map(({ emp, status }) => {
-                const isQuietEmpty = status.code === 'not-yet' && status.label !== 'Belum';
-                const anomaly = getCellAnomaly(emp.id, activeMobileIso);
-                return (
-                  <div key={emp.id} className="matrix-mobile-row">
-                    <div className="matrix-mobile-emp">
-                      <div className="avatar-circle" aria-hidden="true">
-                        <DefaultAvatar />
+              {mobileWorkingRows.length === 0 ? (
+                <div className="empty-state">
+                  Tidak ada karyawan yang terjadwal bekerja pada tanggal ini.
+                </div>
+              ) : (
+                mobileWorkingRows.map(({ emp, status }) => {
+                  const isQuietEmpty = status.code === 'not-yet' && status.label !== 'Belum';
+                  const anomaly = getCellAnomaly(emp.id, activeMobileIso);
+                  const record = recordByEmployeeDate.get(`${emp.id}|${activeMobileIso}`);
+                  const subtitle = getMobileRowSubtitle(emp, record);
+                  return (
+                    <div key={emp.id} className="matrix-mobile-row">
+                      <div className="matrix-mobile-emp">
+                        <div className="avatar-circle" aria-hidden="true">
+                          <DefaultAvatar />
+                        </div>
+                        <div className="matrix-mobile-emp-text">
+                          <span className="matrix-emp-name" title={emp.name}>
+                            {emp.name}
+                          </span>
+                          <span className="matrix-emp-meta" title={subtitle}>
+                            {subtitle}
+                          </span>
+                        </div>
                       </div>
-                      <div className="matrix-mobile-emp-text">
-                        <span className="matrix-emp-name" title={emp.name}>
-                          {emp.name}
-                        </span>
-                        <span className="matrix-emp-meta" title={emp.division}>
-                          {emp.division}
-                        </span>
+                      <div className="matrix-mobile-status-slot">
+                        {isQuietEmpty ? (
+                          <span
+                            className="matrix-empty-dash"
+                            title={status.label}
+                            aria-label={status.label}
+                          >
+                            —
+                          </span>
+                        ) : (
+                          <StatusBadge status={status.code} text={status.label} />
+                        )}
+                        <AnomalyFlagIndicator anomaly={anomaly} />
                       </div>
                     </div>
-                    <div className="matrix-mobile-status-slot">
-                      {isQuietEmpty ? (
-                        <span
-                          className="matrix-empty-dash"
-                          title={status.label}
-                          aria-label={status.label}
-                        >
-                          —
-                        </span>
-                      ) : (
-                        <StatusBadge status={status.code} text={status.label} />
-                      )}
-                      <AnomalyFlagIndicator anomaly={anomaly} />
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
 
