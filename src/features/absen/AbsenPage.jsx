@@ -18,6 +18,7 @@ import {
   getGeolocationPermissionState,
   getPermissionDeniedMessage,
   hasOfficeGeofence,
+  isGeofenceFixFinal,
   requestBestPosition,
 } from './geoUtils.js';
 import {
@@ -200,6 +201,17 @@ export default function AbsenPage({
   const submittingRef = useRef(false);
   const inlineLoginSubmittingRef = useRef(false);
   const lastResumeRetryRef = useRef(0);
+  const geoAbortRef = useRef(null);
+  const geoRequestIdRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      geoRequestIdRef.current += 1;
+      geoAbortRef.current?.abort();
+      geoAbortRef.current = null;
+    },
+    []
+  );
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -218,6 +230,11 @@ export default function AbsenPage({
   const isGeofenceRequired = hasOfficeGeofence(office);
 
   const checkOfficeLocation = useCallback(async () => {
+    geoRequestIdRef.current += 1;
+    const requestId = geoRequestIdRef.current;
+    geoAbortRef.current?.abort();
+    geoAbortRef.current = null;
+
     if (!office || !hasOfficeGeofence(office)) {
       setGeoState({
         status: 'idle',
@@ -232,6 +249,9 @@ export default function AbsenPage({
       return null;
     }
 
+    const controller = new AbortController();
+    geoAbortRef.current = controller;
+
     setGeoState((prev) => ({
       ...prev,
       status: 'checking',
@@ -240,8 +260,12 @@ export default function AbsenPage({
 
     try {
       const coords = await requestBestPosition({
-        isAcceptable: (candidate) => evaluateOfficeGeofence(office, candidate).allowed,
+        signal: controller.signal,
+        // Berhenti lebih awal bila bacaan sudah akurat (di dalam atau di luar radius);
+        // hanya bacaan berakurasi rendah yang perlu ditunggu sampai timeout.
+        isAcceptable: (candidate) => isGeofenceFixFinal(office, candidate),
       });
+      if (controller.signal.aborted || requestId !== geoRequestIdRef.current) return null;
       const result = evaluateOfficeGeofence(office, coords);
       const nextState = {
         status: result.allowed ? 'inside' : 'outside',
@@ -256,6 +280,13 @@ export default function AbsenPage({
       setGeoState(nextState);
       return nextState;
     } catch (err) {
+      if (
+        err?.name === 'AbortError' ||
+        controller.signal.aborted ||
+        requestId !== geoRequestIdRef.current
+      ) {
+        return null;
+      }
       const failState = {
         status: 'error',
         coords: null,
@@ -268,6 +299,8 @@ export default function AbsenPage({
       };
       setGeoState(failState);
       return failState;
+    } finally {
+      if (geoAbortRef.current === controller) geoAbortRef.current = null;
     }
   }, [office]);
 
@@ -281,6 +314,12 @@ export default function AbsenPage({
           Boolean(item.checkInTime)
       )
     : null;
+
+  useEffect(() => {
+    // Setelah data hari ini masuk (mis. hasil rekonsiliasi setelah respons hilang),
+    // pesan error dari percobaan sebelumnya tidak relevan lagi.
+    if (todayRecord?.checkInTime) setActionError('');
+  }, [todayRecord?.id, todayRecord?.checkInTime, todayRecord?.checkOutTime]);
 
   const recordedOfficeId = todayRecord?.officeId || '';
   const recordedOfficeName =
@@ -594,9 +633,10 @@ export default function AbsenPage({
           geoState.capturedAt &&
           Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
         const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
-        if (!latestGeo || latestGeo.status !== 'inside') {
+        if (!latestGeo) return;
+        if (latestGeo.status !== 'inside') {
           setActionError(
-            latestGeo?.message || `Anda harus berada di dalam radius ${office.name} untuk check-in.`
+            latestGeo.message || `Anda harus berada di dalam radius ${office.name} untuk check-in.`
           );
           return;
         }
@@ -665,15 +705,13 @@ export default function AbsenPage({
     try {
       let coordsForSubmit = geoState.coords;
       if (isGeofenceRequired) {
-        const isGeoFresh =
-          geoState.status === 'inside' &&
-          geoState.coords &&
-          geoState.capturedAt &&
-          Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
-        const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
-        if (!latestGeo || latestGeo.status !== 'inside') {
+        // Check-out selalu membaca GPS baru agar koordinat tidak identik dengan cache
+        // check-in (yang dapat memicu flag IDENTICAL_COORDS) dan memastikan posisi terkini.
+        const latestGeo = await checkOfficeLocation();
+        if (!latestGeo) return;
+        if (latestGeo.status !== 'inside') {
           setActionError(
-            latestGeo?.message || `Anda harus berada di dalam radius ${office.name} untuk check-out.`
+            latestGeo.message || `Anda harus berada di dalam radius ${office.name} untuk check-out.`
           );
           return;
         }

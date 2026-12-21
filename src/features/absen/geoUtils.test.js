@@ -8,6 +8,7 @@ import {
   getGeolocationPermissionState,
   getPermissionDeniedMessage,
   hasOfficeGeofence,
+  isGeofenceFixFinal,
   requestBestPosition,
   requestCurrentPosition,
 } from './geoUtils.js';
@@ -228,6 +229,30 @@ describe('evaluateOfficeGeofence', () => {
     expect(result.required).toBe(true);
     expect(result.allowed).toBe(true);
     expect(result.distanceMeters).toBe(0);
+  });
+});
+
+describe('isGeofenceFixFinal', () => {
+  it('stops early for an accurate inside or outside reading', () => {
+    expect(isGeofenceFixFinal(OFFICE, { latitude: -8.65, longitude: 115.21, accuracy: 20 })).toBe(
+      true
+    );
+    expect(isGeofenceFixFinal(OFFICE, { latitude: -8.641, longitude: 115.21, accuracy: 20 })).toBe(
+      true
+    );
+  });
+
+  it('keeps waiting for low accuracy, invalid, or missing readings', () => {
+    expect(isGeofenceFixFinal(OFFICE, { latitude: -8.65, longitude: 115.21, accuracy: 151 })).toBe(
+      false
+    );
+    expect(isGeofenceFixFinal(OFFICE, { latitude: -8.65, longitude: 115.21, accuracy: 0 })).toBe(
+      false
+    );
+    expect(isGeofenceFixFinal(OFFICE, null)).toBe(false);
+    expect(isGeofenceFixFinal(OFFICE, { latitude: null, longitude: 115.21, accuracy: 20 })).toBe(
+      false
+    );
   });
 });
 

@@ -375,3 +375,13 @@ export function evaluateOfficeGeofence(office, coords) {
       : `Anda berada di luar radius ${office.name}. Jarak Anda sekitar ${formatDistanceMeters(distanceMeters)}, sedangkan batas maksimal adalah ${radiusMeters} m.`,
   };
 }
+
+/**
+ * True bila bacaan GPS sudah cukup akurat untuk dihentikan lebih awal:
+ * di dalam radius (allowed) atau sudah jelas di luar radius (outside_radius).
+ * Bacaan dengan akurasi rendah/invalid tetap ditunggu sampai timeout.
+ */
+export function isGeofenceFixFinal(office, coords) {
+  const result = evaluateOfficeGeofence(office, coords);
+  return result.allowed || result.reason === 'outside_radius';
+}
