@@ -26,7 +26,7 @@ export default function FutureEvents({ requests = [], onOpenApprovals }) {
         <div className="empty-state">Belum ada pengajuan atau jadwal cuti tercatat.</div>
       ) : (
         <div
-          className={`event-list${sortedRequests.length > 6 ? ' is-desktop-scrollable' : ''}`}
+          className={`event-list${sortedRequests.length > 4 ? ' is-desktop-scrollable' : ''}`}
         >
           {sortedRequests.map((item) => {
             const hasDates = Boolean(item.startDate && item.endDate);

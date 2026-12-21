@@ -1352,9 +1352,7 @@ p {
 
 .scroll-panel .panel-header {
   flex-shrink: 0;
-}
-
-.scroll-panel:has(.is-desktop-scrollable) .panel-header {
+  min-height: 46px;
   padding-bottom: 12px;
   margin-bottom: 12px;
   border-bottom: 1px solid var(--border-subtle);
@@ -1362,19 +1360,12 @@ p {
 
 .activity-list.is-desktop-scrollable,
 .event-list.is-desktop-scrollable {
+  max-height: 316px;
   overflow-y: auto;
   padding-right: 6px;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
   scrollbar-color: rgba(118, 57, 54, 0.28) transparent;
-}
-
-.activity-list.is-desktop-scrollable {
-  max-height: 492px;
-}
-
-.event-list.is-desktop-scrollable {
-  max-height: 444px;
 }
 
 .activity-list::-webkit-scrollbar,
@@ -1411,6 +1402,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 70px;
   padding: 12px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -1451,6 +1443,7 @@ p {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  min-height: 70px;
   padding: 12px 14px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -1488,7 +1481,7 @@ p {
   flex-direction: column;
   gap: 2px;
   min-width: 72px;
-  padding: 6px 9px;
+  padding: 5px 9px;
   border: 1px solid var(--border-subtle);
   border-radius: 10px;
   background: var(--bg-surface);
@@ -2942,7 +2935,7 @@ p {
 
   .activity-list,
   .event-list {
-    max-height: 390px;
+    max-height: 340px;
     overflow-y: auto;
     padding-right: 4px;
     -webkit-overflow-scrolling: touch;

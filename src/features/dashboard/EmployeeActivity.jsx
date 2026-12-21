@@ -49,7 +49,7 @@ export default function EmployeeActivity({ attendanceRecords }) {
         </div>
       ) : (
         <div
-          className={`activity-list${activities.length > 6 ? ' is-desktop-scrollable' : ''}`}
+          className={`activity-list${activities.length > 4 ? ' is-desktop-scrollable' : ''}`}
         >
           {activities.map((item) => {
             const checkIn = formatDisplayTime(item.checkInTime);

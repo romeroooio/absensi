@@ -77,8 +77,8 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 │   │   │   ├── EmployeeDashboardPage.jsx # Dashboard Karyawan (termasuk panel aktivitas & cuti)
 │   │   │   ├── AttendanceMatrix.jsx # Matriks rekap desktop + Daily Feed & Date Strip mobile
 │   │   │   ├── AttendanceRecordModal.jsx # Pencatatan/edit absensi manual oleh HR
-│   │   │   ├── EmployeeActivity.jsx # Panel Aktivitas Karyawan (scrollable > 6 item di desktop)
-│   │   │   └── FutureEvents.jsx     # Panel "Status Cuti & Izin" (scrollable > 6 item di desktop)
+│   │   │   ├── EmployeeActivity.jsx # Panel Aktivitas Karyawan (scrollable > 4 item di desktop)
+│   │   │   └── FutureEvents.jsx     # Panel "Status Cuti & Izin" (scrollable > 4 item di desktop)
 │   │   └── employees/
 │   │       ├── EmployeePage.jsx     # Direktori karyawan (desktop lengkap, mobile 2 kolom)
 │   │       ├── EmployeeProfile.jsx  # Detail profil karyawan & riwayat absensi
@@ -146,7 +146,7 @@ Dokumen ini menjadi panduan utama bagi developer maupun AI coding agent agar dap
 
 ### E. Keputusan UI/UX yang Sudah Final
 - **Layout navigasi:** Hanya memakai navigasi atas (`Topbar.jsx`); jangan mengembalikan sidebar kiri. Pada mobile, topbar tetap sticky menempel ke tepi atas.
-- **Penempatan widget:** Panel `Aktivitas Karyawan` dan `Status Cuti & Izin` berada di area dashboard karyawan (`EmployeeDashboardPage.jsx`); kedua panel memiliki scroll internal di mobile maupun saat item > 6 di desktop.
+- **Penempatan widget:** Panel `Aktivitas Karyawan` dan `Status Cuti & Izin` berada di area dashboard karyawan (`EmployeeDashboardPage.jsx`); kedua panel memiliki scroll internal di mobile maupun saat item > 4 di desktop.
 - **Tampilan mobile:** Matriks absensi menggunakan mode *Daily Feed + Horizontal Date Strip* (`AttendanceMatrix.jsx`); tabel direktori karyawan di mobile menampilkan 2 kolom (`Karyawan & Divisi` dan `Kontak`) tanpa scroll horizontal.
 - **Loading & Animasi:** Gunakan skeleton shimmer dan class `.btn--loading` secara konsisten di semua aksi async; pertahankan token animasi di `tokens.css` (`--ease-smooth`, `--dur-fast`, `--dur-base`).
 - **Teks UI:** Jangan menampilkan teks teknis internal seperti `"(tersinkron dengan Supabase)"` di subtitle atau footer halaman pengguna/HR.
