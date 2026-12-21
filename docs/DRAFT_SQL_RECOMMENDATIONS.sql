@@ -10,8 +10,9 @@
 -- Fokus rekomendasi:
 --   1. decide_late_checkin_request: kunci baris employees lebih dulu (urutan
 --      lock konsisten dengan submit_qr_attendance), tolak approval bila sudah
---      ada catatan HR non-Terlambat/manual pada tanggal tersebut, dan tolak
---      tanggal yang belum terjadi.
+--      ada catatan HR non-Terlambat/manual pada tanggal tersebut, tolak bila
+--      masih ada pengajuan cuti/izin aktif yang mencakup tanggal tersebut, dan
+--      tolak tanggal yang belum terjadi.
 --   2. submit_late_checkin_request: RPC pengganti insert langsung dari klien.
 --      Server menurunkan employee/user/office_name/shift_label/time dari
 --      database + jam WITA sehingga metadata pengajuan tidak bisa dipalsukan
@@ -45,6 +46,7 @@ declare
   v_request public.late_checkin_requests%rowtype;
   v_updated public.late_checkin_requests%rowtype;
   v_existing public.attendance_records%rowtype;
+  v_leave public.leave_requests%rowtype;
   v_record public.attendance_records%rowtype;
   v_emp_id uuid;
   v_emp_name text;
@@ -118,6 +120,21 @@ begin
 
     if found and v_existing.check_in_time is not null then
       raise exception 'ALREADY_CHECKED_IN: Karyawan sudah memiliki catatan check-in pada tanggal tersebut.';
+    end if;
+
+    -- Jangan menimpa/menggandakan pengajuan cuti/izin aktif yang mencakup tanggal tersebut.
+    select * into v_leave
+    from public.leave_requests
+    where employee_id = v_request.employee_id
+      and status in ('Menunggu', 'Disetujui')
+      and v_request.attendance_date between start_date and end_date
+    order by created_at desc
+    limit 1
+    for update;
+
+    if found then
+      raise exception 'LEAVE_OVERLAP: Tanggal % masih memiliki pengajuan % berstatus %. Selesaikan pengajuan cuti/izin tersebut terlebih dahulu.',
+        v_request.attendance_date, v_leave.type, v_leave.status;
     end if;
 
     insert into public.attendance_records (
@@ -198,6 +215,8 @@ declare
   v_employee public.employees%rowtype;
   v_office public.offices%rowtype;
   v_shift public.office_shifts%rowtype;
+  v_attendance public.attendance_records%rowtype;
+  v_leave public.leave_requests%rowtype;
   v_existing public.late_checkin_requests%rowtype;
   v_record public.late_checkin_requests%rowtype;
   v_office_id text;
@@ -268,6 +287,41 @@ begin
   if v_minutes <= v_close_min then
     raise exception 'LATE_REQUEST_NOT_ALLOWED: Jendela check-in QR untuk shift ini masih terbuka. Lakukan check-in QR terlebih dahulu.';
   end if;
+
+  -- Tolak bila hari ini sudah ada catatan kehadiran/non-kehadiran atau cuti/izin aktif.
+  select * into v_attendance
+  from public.attendance_records
+  where employee_id = v_emp_id
+    and attendance_date = v_today
+  for update;
+
+  if found then
+    if v_attendance.status in ('Izin', 'Sakit', 'Cuti', 'Tidak Hadir', 'OFF') then
+      raise exception 'NON_ATTENDANCE_RECORD_EXISTS: Absensi hari ini sudah dicatat HR sebagai %. Izin terlambat tidak dapat diajukan.', v_attendance.status;
+    end if;
+    if v_attendance.check_in_time is not null then
+      raise exception 'ALREADY_CHECKED_IN: Anda sudah check-in hari ini. Lanjutkan check-out sesuai jamnya.';
+    end if;
+  end if;
+
+  select * into v_leave
+  from public.leave_requests
+  where employee_id = v_emp_id
+    and status in ('Menunggu', 'Disetujui')
+    and v_today between start_date and end_date
+  order by created_at desc
+  limit 1
+  for update;
+
+  if found then
+    raise exception 'LEAVE_OVERLAP: Tanggal hari ini sudah memiliki pengajuan cuti/izin aktif (%). Selesaikan pengajuan tersebut terlebih dahulu.', v_leave.status;
+  end if;
+
+  -- Serialkan submit paralel untuk pasangan (karyawan, tanggal) yang sama agar
+  -- check-then-insert tidak balapan dengan partial unique index.
+  perform pg_advisory_xact_lock(
+    hashtext(v_emp_id::text || '|' || v_today::text)::bigint
+  );
 
   -- Idempoten-friendly: satu pengajuan Menunggu per karyawan per hari.
   select * into v_existing
