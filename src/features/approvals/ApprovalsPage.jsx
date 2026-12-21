@@ -837,6 +837,7 @@ export default function ApprovalsPage({
           onClose={() => setSelectedRequestId(null)}
           onDecision={handleDecision}
           attendanceRecords={attendanceRecords}
+          requests={requests}
         />
       )}
     </>

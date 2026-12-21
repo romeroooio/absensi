@@ -591,6 +591,31 @@ export async function fetchAttendanceAuditLogs({ limit = 50 } = {}) {
   }
 }
 
+/**
+ * Ambil satu baris absensi untuk (employee, tanggal) langsung dari server.
+ * Dipakai guard persetujuan Izin Terlambat karena daftar attendance yang
+ * dimuat HR hanya mencakup periode rekap aktif.
+ */
+export async function fetchAttendanceRecordForDate(employeeId, attendanceDate) {
+  const client = assertClient();
+  const buildQuery = (columns) =>
+    client
+      .from('attendance_records')
+      .select(columns)
+      .eq('employee_id', employeeId)
+      .eq('attendance_date', attendanceDate)
+      .maybeSingle();
+
+  let { data, error } = await buildQuery(ATTENDANCE_COLUMNS);
+  if (error && isMissingTelemetryColumnsError(error)) {
+    const retry = await buildQuery(LEGACY_ATTENDANCE_COLUMNS);
+    data = retry.data;
+    error = retry.error;
+  }
+  if (error) throw error;
+  return data ? mapAttendanceFromDb(data) : null;
+}
+
 export async function upsertAttendanceRecordToDb(record) {
   const client = assertClient();
   const isAttendanceStatus = record.status === 'Hadir' || record.status === 'Terlambat';

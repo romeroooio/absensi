@@ -34,6 +34,7 @@ import {
   decideLateCheckinRequestInDb,
   decideLeaveRequestInDb,
   fetchAttendanceAuditLogs,
+  fetchAttendanceRecordForDate,
   fetchAttendanceRecords,
   fetchEmployees,
   fetchOfficesAndShifts,
@@ -894,6 +895,33 @@ describe('leave decisions, audit logs, and device verification', () => {
     expect(channels[1].name).not.toBe(channels[0].name);
     expect(channels[1].handlers).toHaveLength(6);
     unsub2();
+  });
+
+  it('fetches one attendance row for an employee/date with telemetry fallback', async () => {
+    queryHandler = () => ({
+      data: makeAttendanceRow({ status: 'Cuti', check_in_time: null }),
+      error: null,
+    });
+    const record = await fetchAttendanceRecordForDate('emp-1', '2026-11-27');
+    expect(record).toMatchObject({ id: 'att-1', employeeId: 'emp-1', date: '2026-12-19', status: 'Cuti' });
+
+    queryHandler = () => ({ data: null, error: null });
+    await expect(fetchAttendanceRecordForDate('emp-1', '2026-11-27')).resolves.toBeNull();
+
+    let call = 0;
+    queryHandler = () => {
+      call += 1;
+      if (call === 1) {
+        return { data: null, error: { code: '42703', message: 'column fraud_flags does not exist' } };
+      }
+      return { data: makeAttendanceRow({ fraud_flags: undefined }), error: null };
+    };
+    const legacy = await fetchAttendanceRecordForDate('emp-1', '2026-11-27');
+    expect(call).toBe(2);
+    expect(legacy.fraudFlags).toEqual([]);
+
+    queryHandler = () => ({ data: null, error: { code: '08006', message: 'connection lost' } });
+    await expect(fetchAttendanceRecordForDate('emp-1', '2026-11-27')).rejects.toThrow('connection lost');
   });
 
   it('clears check-out time for non-attendance manual statuses and preserves it for kehadiran', async () => {
