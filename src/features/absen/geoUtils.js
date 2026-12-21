@@ -1,4 +1,4 @@
-import { detectOS } from './deviceUtils.js';
+import { detectOS, getInAppBrowserName } from './deviceUtils.js';
 
 export const DEFAULT_OFFICE_RADIUS_METERS = 75;
 // Samakan dengan batas akurasi GPS di RPC server (GPS_ACCURACY_TOO_LOW).
@@ -11,8 +11,36 @@ function isAppleMobileOS() {
   return os === 'iPhone' || os === 'iPad';
 }
 
+function toFiniteNumber(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function toFiniteCoordinate(value, min, max) {
+  const num = toFiniteNumber(value);
+  if (num === null || num < min || num > max) return null;
+  return num;
+}
+
+function createAbortError() {
+  const message = 'Pembacaan lokasi GPS dibatalkan.';
+  if (typeof DOMException === 'function') {
+    return new DOMException(message, 'AbortError');
+  }
+  const err = new Error(message);
+  err.name = 'AbortError';
+  return err;
+}
+
 /** Pesan penolakan izin lokasi yang disesuaikan dengan OS/browser perangkat. */
 export function getPermissionDeniedMessage() {
+  const inAppName = getInAppBrowserName();
+  if (inAppName) {
+    return isAppleMobileOS()
+      ? `Izin lokasi ditolak. Browser di dalam ${inAppName} tidak mendukung lokasi dengan baik. Salin link absensi lalu buka di Safari.`
+      : `Izin lokasi ditolak. Browser di dalam ${inAppName} tidak mendukung lokasi dengan baik. Salin link absensi lalu buka di Chrome.`;
+  }
   if (isAppleMobileOS()) {
     return (
       'Izin lokasi ditolak. Ketuk ikon AA/gembok di bilah alamat > Pengaturan Situs > Lokasi > Izinkan. ' +
@@ -49,32 +77,28 @@ function toRadians(deg) {
 /** Mengecek apakah kantor sudah memiliki koordinat dan radius GPS aktif. */
 export function hasOfficeGeofence(office) {
   if (!office) return false;
-  const lat = Number(office.latitude);
-  const lng = Number(office.longitude);
-  const radius = Number(office.radiusMeters);
-  return (
-    office.latitude !== null &&
-    office.latitude !== undefined &&
-    office.latitude !== '' &&
-    office.longitude !== null &&
-    office.longitude !== undefined &&
-    office.longitude !== '' &&
-    Number.isFinite(lat) &&
-    Number.isFinite(lng) &&
-    Number.isFinite(radius) &&
-    radius > 0
-  );
+  const lat = toFiniteCoordinate(office.latitude, -90, 90);
+  const lng = toFiniteCoordinate(office.longitude, -180, 180);
+  const radius = toFiniteNumber(office.radiusMeters);
+  return lat !== null && lng !== null && radius !== null && radius > 0;
 }
 
 /** Menghitung jarak (meter) antara dua koordinat GPS menggunakan rumus Haversine. */
 export function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
+  const aLat = toFiniteCoordinate(lat1, -90, 90);
+  const aLng = toFiniteCoordinate(lng1, -180, 180);
+  const bLat = toFiniteCoordinate(lat2, -90, 90);
+  const bLng = toFiniteCoordinate(lng2, -180, 180);
+  if (aLat === null || aLng === null || bLat === null || bLng === null) {
+    return Number.NaN;
+  }
   const earthRadiusMeters = 6371000;
-  const dLat = toRadians(lat2 - lat1);
-  const dLng = toRadians(lng2 - lng1);
+  const dLat = toRadians(bLat - aLat);
+  const dLng = toRadians(bLng - aLng);
   const a =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos(toRadians(lat1)) *
-      Math.cos(toRadians(lat2)) *
+    Math.cos(toRadians(aLat)) *
+      Math.cos(toRadians(bLat)) *
       Math.sin(dLng / 2) *
       Math.sin(dLng / 2);
   const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
@@ -83,37 +107,66 @@ export function calculateDistanceMeters(lat1, lng1, lat2, lng2) {
 
 /** Memformat jarak meter agar mudah dibaca user di UI. */
 export function formatDistanceMeters(meters) {
-  const val = Number(meters);
-  if (!Number.isFinite(val)) return '-';
+  const val = toFiniteNumber(meters);
+  if (val === null) return '-';
   if (val < 1000) return `${Math.round(val)} m`;
   return `${(val / 1000).toFixed(2).replace('.', ',')} km`;
 }
 
 /** Meminta posisi GPS perangkat saat ini lewat browser Geolocation API. */
-export function requestCurrentPosition({ timeout = 12000 } = {}) {
+export function requestCurrentPosition({ timeout = 12000, signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Browser atau perangkat ini tidak mendukung pembacaan lokasi GPS.'));
       return;
     }
 
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        resolve({
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
-          accuracy: pos.coords.accuracy,
-        });
-      },
-      (err) => {
-        reject(new Error(toGeoErrorMessage(err?.code)));
-      },
-      {
-        enableHighAccuracy: true,
-        maximumAge: 0,
-        timeout,
-      }
-    );
+    let settled = false;
+    const cleanup = () => {
+      if (signal) signal.removeEventListener('abort', handleAbort);
+    };
+    const handleAbort = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(createAbortError());
+    };
+    if (signal) signal.addEventListener('abort', handleAbort, { once: true });
+
+    try {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          resolve({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+            accuracy: pos.coords.accuracy,
+          });
+        },
+        (err) => {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          reject(new Error(toGeoErrorMessage(err?.code)));
+        },
+        {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout,
+        }
+      );
+    } catch (err) {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    }
   });
 }
 
@@ -146,8 +199,12 @@ export async function getGeolocationPermissionState() {
  * bacaan dengan akurasi terkecil yang terkumpul. Error izin (kode 1) langsung
  * menolak; error lain ditunggu sampai timeout lalu fallback ke one-shot.
  */
-export function requestBestPosition({ timeoutMs = 15000, isAcceptable } = {}) {
+export function requestBestPosition({ timeoutMs = 15000, isAcceptable, signal } = {}) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(createAbortError());
+      return;
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Browser atau perangkat ini tidak mendukung pembacaan lokasi GPS.'));
       return;
@@ -160,6 +217,9 @@ export function requestBestPosition({ timeoutMs = 15000, isAcceptable } = {}) {
     let timer = null;
     let bestCoords = null;
 
+    const onAbort = () => {
+      settleReject(createAbortError());
+    };
     const cleanup = () => {
       if (timer !== null) {
         clearTimeout(timer);
@@ -173,6 +233,7 @@ export function requestBestPosition({ timeoutMs = 15000, isAcceptable } = {}) {
         }
         watchId = null;
       }
+      if (signal) signal.removeEventListener('abort', onAbort);
     };
     const settleResolve = (coords) => {
       if (settled) return;
@@ -202,29 +263,27 @@ export function requestBestPosition({ timeoutMs = 15000, isAcceptable } = {}) {
         return;
       }
       cleanup();
-      requestCurrentPosition({ timeout: 8000 })
+      requestCurrentPosition({ timeout: 8000, signal })
         .then((coords) => settleResolve(coords))
         .catch((err) => settleReject(err));
     };
 
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
     timer = setTimeout(fallbackToOneShot, windowMs);
 
     const onSuccess = (pos) => {
       if (settled) return;
+      const latitude = toFiniteCoordinate(pos?.coords?.latitude, -90, 90);
+      const longitude = toFiniteCoordinate(pos?.coords?.longitude, -180, 180);
+      if (latitude === null || longitude === null) return;
       const coords = {
-        latitude: pos.coords.latitude,
-        longitude: pos.coords.longitude,
-        accuracy: pos.coords.accuracy,
+        latitude,
+        longitude,
+        accuracy: pos?.coords?.accuracy,
       };
-      if (!Number.isFinite(Number(coords.latitude)) || !Number.isFinite(Number(coords.longitude))) {
-        return;
-      }
-      const acc = Number(coords.accuracy);
-      if (
-        !bestCoords ||
-        (Number.isFinite(acc) &&
-          (!Number.isFinite(Number(bestCoords.accuracy)) || acc < Number(bestCoords.accuracy)))
-      ) {
+      const acc = toFiniteNumber(coords.accuracy);
+      const bestAcc = bestCoords ? toFiniteNumber(bestCoords.accuracy) : null;
+      if (!bestCoords || (acc !== null && (bestAcc === null || acc < bestAcc))) {
         bestCoords = coords;
       }
       if (isAcceptableSafe(coords)) {
@@ -258,17 +317,15 @@ export function evaluateOfficeGeofence(office, coords) {
       allowed: true,
       distanceMeters: null,
       radiusMeters: null,
-      accuracyMeters: coords?.accuracy ?? null,
+      accuracyMeters: toFiniteNumber(coords?.accuracy),
       message: '',
     };
   }
 
-  const radiusMeters = Number(office.radiusMeters);
-  if (
-    !coords ||
-    !Number.isFinite(Number(coords.latitude)) ||
-    !Number.isFinite(Number(coords.longitude))
-  ) {
+  const radiusMeters = toFiniteNumber(office.radiusMeters);
+  const latitude = toFiniteCoordinate(coords?.latitude, -90, 90);
+  const longitude = toFiniteCoordinate(coords?.longitude, -180, 180);
+  if (!coords || latitude === null || longitude === null) {
     return {
       required: true,
       allowed: false,
@@ -280,15 +337,15 @@ export function evaluateOfficeGeofence(office, coords) {
   }
 
   const distanceMeters = calculateDistanceMeters(
-    Number(coords.latitude),
-    Number(coords.longitude),
+    latitude,
+    longitude,
     Number(office.latitude),
     Number(office.longitude)
   );
-  const rawAccuracy = Number(coords.accuracy);
-  const accuracyMeters = Number.isFinite(rawAccuracy) ? Math.round(rawAccuracy) : null;
+  const rawAccuracy = toFiniteNumber(coords.accuracy);
+  const accuracyMeters = rawAccuracy !== null ? Math.round(rawAccuracy) : null;
   const accuracyTooLow =
-    !Number.isFinite(rawAccuracy) || rawAccuracy <= 0 || rawAccuracy > MAX_GPS_ACCURACY_METERS;
+    rawAccuracy === null || rawAccuracy <= 0 || rawAccuracy > MAX_GPS_ACCURACY_METERS;
 
   if (accuracyTooLow) {
     return {

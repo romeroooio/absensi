@@ -50,7 +50,10 @@ describe('calculateDistanceMeters', () => {
   it('returns 0 for identical coordinates and NaN for invalid numbers', () => {
     expect(calculateDistanceMeters(-8.65, 115.21, -8.65, 115.21)).toBe(0);
     expect(Number.isNaN(calculateDistanceMeters(Number.NaN, 115.21, -8.65, 115.21))).toBe(true);
-    expect(Number.isNaN(calculateDistanceMeters(0, 0, null, 0))).toBe(false);
+    expect(Number.isNaN(calculateDistanceMeters(0, 0, null, 0))).toBe(true);
+    expect(Number.isNaN(calculateDistanceMeters(0, 0, '', 0))).toBe(true);
+    expect(Number.isNaN(calculateDistanceMeters(95, 115.21, -8.65, 115.21))).toBe(true);
+    expect(Number.isNaN(calculateDistanceMeters(-8.65, 181, -8.65, 115.21))).toBe(true);
   });
 });
 
@@ -70,7 +73,9 @@ describe('formatDistanceMeters', () => {
   });
 
   it('returns a dash for missing or invalid values', () => {
+    expect(formatDistanceMeters(null)).toBe('-');
     expect(formatDistanceMeters(undefined)).toBe('-');
+    expect(formatDistanceMeters('')).toBe('-');
     expect(formatDistanceMeters(Number.NaN)).toBe('-');
     expect(formatDistanceMeters('abc')).toBe('-');
   });
@@ -98,6 +103,8 @@ describe('hasOfficeGeofence', () => {
     expect(hasOfficeGeofence({ latitude: -8, longitude: 115, radiusMeters: -10 })).toBe(false);
     expect(hasOfficeGeofence({ latitude: -8, longitude: 115, radiusMeters: null })).toBe(false);
     expect(hasOfficeGeofence({ latitude: Number.NaN, longitude: 115, radiusMeters: 75 })).toBe(false);
+    expect(hasOfficeGeofence({ latitude: 91, longitude: 115, radiusMeters: 75 })).toBe(false);
+    expect(hasOfficeGeofence({ latitude: -8, longitude: -181, radiusMeters: 75 })).toBe(false);
   });
 });
 
@@ -193,12 +200,17 @@ describe('evaluateOfficeGeofence', () => {
     expect(result.message).toContain('di luar radius');
   });
 
-  it('rejects null or NaN coordinates when geofence is configured', () => {
+  it('rejects null, NaN, empty, or out-of-range coordinates when geofence is configured', () => {
     for (const coords of [
       null,
       undefined,
+      { latitude: null, longitude: 115.21, accuracy: 20 },
+      { latitude: -8.65, longitude: null, accuracy: 20 },
+      { latitude: '', longitude: 115.21, accuracy: 20 },
       { latitude: Number.NaN, longitude: 115.21, accuracy: 20 },
       { latitude: -8.65, longitude: Number.NaN, accuracy: 20 },
+      { latitude: 91, longitude: 115.21, accuracy: 20 },
+      { latitude: -8.65, longitude: -181, accuracy: 20 },
     ]) {
       const result = evaluateOfficeGeofence(OFFICE, coords);
       expect(result.allowed).toBe(false);
@@ -262,6 +274,94 @@ describe('requestCurrentPosition', () => {
     installNavigator({ userAgent: '' });
     await expect(requestCurrentPosition()).rejects.toThrow('tidak mendukung');
     await expect(requestBestPosition()).rejects.toThrow('tidak mendukung');
+  });
+});
+
+describe('requestCurrentPosition and requestBestPosition cancellation', () => {
+  it('rejects immediately when the abort signal is already aborted', async () => {
+    const controller = new AbortController();
+    controller.abort();
+    const getCurrentPosition = vi.fn();
+    installNavigator({ userAgent: '', geolocation: { getCurrentPosition } });
+    await expect(requestCurrentPosition({ signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    await expect(requestBestPosition({ signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+  });
+
+  it('aborts an in-flight one-shot request and ignores late callbacks', async () => {
+    let successCb;
+    const getCurrentPosition = vi.fn((success) => {
+      successCb = success;
+    });
+    installNavigator({ userAgent: '', geolocation: { getCurrentPosition } });
+    const controller = new AbortController();
+    const promise = requestCurrentPosition({ signal: controller.signal });
+    const assertion = expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await assertion;
+    successCb({ coords: { latitude: 0, longitude: 0, accuracy: 10 } });
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('aborts an active watchPosition and clears it on abort', async () => {
+    vi.useFakeTimers();
+    const clearWatch = vi.fn();
+    const watchPosition = vi.fn(() => 23);
+    installNavigator({
+      userAgent: '',
+      geolocation: { watchPosition, clearWatch, getCurrentPosition: vi.fn() },
+    });
+    const controller = new AbortController();
+    const promise = requestBestPosition({ signal: controller.signal });
+    const assertion = expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    controller.abort();
+    await assertion;
+    expect(clearWatch).toHaveBeenCalledWith(23);
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(clearWatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('aborts during the one-shot fallback and rejects cleanly', async () => {
+    vi.useFakeTimers();
+    const clearWatch = vi.fn();
+    const watchPosition = vi.fn(() => 29);
+    const getCurrentPosition = vi.fn();
+    installNavigator({
+      userAgent: '',
+      geolocation: { watchPosition, clearWatch, getCurrentPosition },
+    });
+    const controller = new AbortController();
+    const promise = requestBestPosition({ timeoutMs: 1000, signal: controller.signal });
+    const assertion = expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(getCurrentPosition).toHaveBeenCalledTimes(1);
+    controller.abort();
+    await assertion;
+    expect(clearWatch).toHaveBeenCalledWith(29);
+  });
+
+  it('ignores null or out-of-range coordinates from watchPosition', async () => {
+    vi.useFakeTimers();
+    let successCb;
+    const clearWatch = vi.fn();
+    const watchPosition = vi.fn((success) => {
+      successCb = success;
+      return 31;
+    });
+    installNavigator({
+      userAgent: '',
+      geolocation: { watchPosition, clearWatch, getCurrentPosition: vi.fn() },
+    });
+    const promise = requestBestPosition({ isAcceptable: (coords) => coords.accuracy < 20 });
+    successCb({ coords: { latitude: null, longitude: 115.21, accuracy: 5 } });
+    successCb({ coords: { latitude: 95, longitude: 115.21, accuracy: 5 } });
+    successCb({ coords: { latitude: -8.65, longitude: 115.21, accuracy: '8' } });
+    await expect(promise).resolves.toMatchObject({ latitude: -8.65, accuracy: '8' });
+    expect(clearWatch).toHaveBeenCalledWith(31);
   });
 });
 
