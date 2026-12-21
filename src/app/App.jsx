@@ -28,6 +28,7 @@ import {
   saveEmployeeToDb,
   signInWithPassword,
   signOut,
+  subscribeToAbsenChanges,
   subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
   upsertAttendanceRecordToDb,
@@ -527,8 +528,47 @@ export default function App() {
       });
 
     if (isAbsenRoute) {
+      const unsubscribeAbsen = subscribeToAbsenChanges({
+        onEmployeesChange: (event) => {
+          const profile = userProfileRef.current;
+          if (!profile) return;
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setEmployees((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            if (!belongsToScopedEmployee(profile, event.record, 'id')) return;
+            setEmployees((prev) => upsertEmployeeRow(prev, event.record));
+          }
+        },
+        onAttendanceChange: (event) => {
+          const profile = userProfileRef.current;
+          if (!profile) return;
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setAttendanceRecords((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            if (!belongsToScopedEmployee(profile, event.record, 'employeeId')) return;
+            setAttendanceRecords((prev) => upsertAttendanceRow(prev, event.record));
+          }
+        },
+        onLateRequestsChange: (event) => {
+          const profile = userProfileRef.current;
+          if (!profile) return;
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setLateRequests((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            if (!belongsToScopedEmployee(profile, event.record, 'employeeId')) return;
+            setLateRequests((prev) => upsertByIdSortedDesc(prev, event.record));
+          }
+        },
+      });
       return () => {
         active = false;
+        unsubscribeAbsen();
       };
     }
 
@@ -730,6 +770,15 @@ export default function App() {
   };
 
   const handleRetryAbsenLoad = useCallback(() => {
+    // Muat ulang katalog kantor/shift juga (berguna bila mode anon/gagal jaringan
+    // membuat kantor QR belum dikenali), lalu picu muat ulang profil & data absen.
+    fetchOfficesAndShifts()
+      .then(({ offices: dbOffices, shifts: dbShifts, authMode }) => {
+        if (dbOffices.length > 0) setOffices(dbOffices);
+        setOfficeShifts(dbShifts);
+        officesLoadedAuthModeRef.current = authMode;
+      })
+      .catch(() => {});
     setProfileRetryToken((n) => n + 1);
   }, []);
 
@@ -1162,6 +1211,7 @@ export default function App() {
         onSignOut={handleSignOut}
         dataError={dataError}
         onRetryLoad={handleRetryAbsenLoad}
+        isOnline={isOnline}
       />
     );
   }

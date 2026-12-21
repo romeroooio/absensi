@@ -153,6 +153,7 @@ export default function AbsenPage({
   onSignOut,
   dataError = '',
   onRetryLoad,
+  isOnline = true,
 }) {
   const office = resolveOfficeFromLocation(
     typeof window !== 'undefined' ? window.location.search : '',
@@ -184,6 +185,7 @@ export default function AbsenPage({
   const [shiftCode, setShiftCode] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [geoSyncError, setGeoSyncError] = useState(false);
   const [errors, setErrors] = useState({});
   const [geoState, setGeoState] = useState({
     status: 'idle',
@@ -341,6 +343,11 @@ export default function AbsenPage({
   const sessionUserId = session?.user?.id || null;
   const currentEmployeeId = currentEmployee?.id || null;
   const todayCheckOutTime = todayRecord?.checkOutTime || null;
+
+  useEffect(() => {
+    setGeoSyncError(false);
+    setActionError('');
+  }, [officeId]);
 
   useEffect(() => {
     if (!officeId || isLoading || !sessionUserId || !currentEmployeeId) {
@@ -562,9 +569,11 @@ export default function AbsenPage({
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('online', handleResume);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('online', handleResume);
     };
   }, [sessionUserId, onRetryLoad]);
 
@@ -663,6 +672,12 @@ export default function AbsenPage({
       });
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
+      if (
+        !isGeofenceRequired &&
+        ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(err?.code)
+      ) {
+        setGeoSyncError(true);
+      }
       setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-in.'));
     } finally {
       submittingRef.current = false;
@@ -731,6 +746,12 @@ export default function AbsenPage({
       });
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
+      if (
+        !isGeofenceRequired &&
+        ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(err?.code)
+      ) {
+        setGeoSyncError(true);
+      }
       setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-out.', 'check-out'));
     } finally {
       submittingRef.current = false;
@@ -835,8 +856,44 @@ export default function AbsenPage({
           untuk bantuan.
         </p>
       </div>
+      <button
+        type="button"
+        className="btn btn-primary absen-submit-btn"
+        onClick={() => {
+          if (onRetryLoad) onRetryLoad();
+          else window.location.reload();
+        }}
+      >
+        Coba Lagi
+      </button>
     </div>
   );
+
+  const renderGeoSyncError = () =>
+    geoSyncError ? (
+      <div className="absen-error-banner" role="alert">
+        <AlertTriangleIcon />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2>Pengaturan GPS Kantor Belum Termuat</h2>
+          <p>
+            Server meminta verifikasi GPS, tetapi data lokasi kantor belum termuat di perangkat
+            ini. Muat ulang data, lalu periksa lokasi GPS kembali. Bila berlanjut, hubungi
+            Manajer/HR.
+          </p>
+          <button
+            type="button"
+            className="btn absen-geo-refresh-btn"
+            style={{ marginTop: '10px' }}
+            onClick={() => {
+              if (onRetryLoad) onRetryLoad();
+              else window.location.reload();
+            }}
+          >
+            Muat Ulang Data
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   const renderLoginPrompt = () => (
     <form className="absen-form" onSubmit={handleLoginSubmit} noValidate>
@@ -1047,10 +1104,16 @@ export default function AbsenPage({
 
             <button
               type="submit"
-              className={`btn btn-primary absen-submit-btn${submittingDeviceReq ? ' btn--loading' : ''}`}
-              disabled={submittingDeviceReq}
+              className={`btn btn-primary absen-submit-btn${submittingDeviceReq ? ' btn--loading' : ''}${
+                !isOnline ? ' absen-submit-btn--locked' : ''
+              }`}
+              disabled={submittingDeviceReq || !isOnline}
             >
-              {submittingDeviceReq ? 'Mengirim Izin...' : 'Ajukan Izin ke Manajer/HR'}
+              {!isOnline
+                ? 'Tidak Ada Koneksi'
+                : submittingDeviceReq
+                  ? 'Mengirim Izin...'
+                  : 'Ajukan Izin ke Manajer/HR'}
             </button>
           </form>
         )}
@@ -1260,7 +1323,10 @@ export default function AbsenPage({
     const isCheckInClosed = Boolean(checkInAvailability && !checkInAvailability.canCheckIn);
     const isWindowLocked = isCheckInClosed || allShiftsClosed;
     const isCheckInLocked =
-      isWindowLocked || !selectedShiftObj || (isGeofenceRequired && geoState.status !== 'inside');
+      isWindowLocked ||
+      !selectedShiftObj ||
+      (isGeofenceRequired && geoState.status !== 'inside') ||
+      !isOnline;
     const selectedCountdownMinutes =
       checkInAvailability?.reason === 'too_early'
         ? minutesUntilTime(now, checkInAvailability.openTime)
@@ -1412,9 +1478,10 @@ export default function AbsenPage({
         )}
 
         {renderGeofenceStatus()}
+        {renderGeoSyncError()}
 
         {actionError && (
-          <div className="field-error" style={{ marginTop: '10px', marginBottom: '4px' }}>
+          <div className="field-error" role="alert" style={{ marginTop: '10px', marginBottom: '4px' }}>
             {actionError}
           </div>
         )}
@@ -1427,15 +1494,17 @@ export default function AbsenPage({
           }${submittingAction ? ' btn--loading' : ''}`}
           disabled={submittingAction || isCheckInLocked}
         >
-          {submittingAction
-            ? 'Menyimpan...'
-            : !selectedShiftObj && !allShiftsClosed
-              ? 'Pilih shift terlebih dahulu'
-              : isWindowLocked
-                ? 'Check-in (Terkunci)'
-                : isGeofenceRequired && geoState.status !== 'inside'
-                  ? getGeoLockedButtonLabel(geoState)
-                  : 'Check-in'}
+          {!isOnline
+            ? 'Tidak Ada Koneksi'
+            : submittingAction
+              ? 'Menyimpan...'
+              : !selectedShiftObj && !allShiftsClosed
+                ? 'Pilih shift terlebih dahulu'
+                : isWindowLocked
+                  ? 'Check-in (Terkunci)'
+                  : isGeofenceRequired && geoState.status !== 'inside'
+                    ? getGeoLockedButtonLabel(geoState)
+                    : 'Check-in'}
         </button>
       </form>
 
@@ -1513,10 +1582,16 @@ export default function AbsenPage({
 
               <button
                 type="submit"
-                className={`btn btn-primary absen-submit-btn${submittingLateReq ? ' btn--loading' : ''}`}
-                disabled={submittingLateReq}
+                className={`btn btn-primary absen-submit-btn${submittingLateReq ? ' btn--loading' : ''}${
+                  !isOnline ? ' absen-submit-btn--locked' : ''
+                }`}
+                disabled={submittingLateReq || !isOnline}
               >
-                {submittingLateReq ? 'Mengirim Izin...' : 'Ajukan Izin Terlambat'}
+                {!isOnline
+                  ? 'Tidak Ada Koneksi'
+                  : submittingLateReq
+                    ? 'Mengirim Izin...'
+                    : 'Ajukan Izin Terlambat'}
               </button>
             </form>
           )}
@@ -1583,31 +1658,41 @@ export default function AbsenPage({
         </div>
 
         {renderGeofenceStatus()}
+        {renderGeoSyncError()}
 
-        {actionError && <div className="field-error">{actionError}</div>}
+        {actionError && (
+          <div className="field-error" role="alert">
+            {actionError}
+          </div>
+        )}
 
         <div className="absen-checkout-actions">
           <button
             type="button"
             disabled={
+              !isOnline ||
               !availability.canCheckout ||
               submittingAction ||
               (isGeofenceRequired && geoState.status !== 'inside')
             }
             className={`btn absen-checkout-btn ${
-              availability.canCheckout && (!isGeofenceRequired || geoState.status === 'inside')
+              isOnline &&
+              availability.canCheckout &&
+              (!isGeofenceRequired || geoState.status === 'inside')
                 ? 'absen-checkout-btn--ready'
                 : 'absen-checkout-btn--locked'
             }${submittingAction ? ' btn--loading' : ''}`}
             onClick={handleCheckOutClick}
           >
-            {submittingAction
-              ? 'Menyimpan...'
-              : !availability.canCheckout
-                ? 'Check-out (Belum Dibuka)'
-                : isGeofenceRequired && geoState.status !== 'inside'
-                  ? getGeoLockedButtonLabel(geoState)
-                  : 'Check-out Sekarang'}
+            {!isOnline
+              ? 'Tidak Ada Koneksi'
+              : submittingAction
+                ? 'Menyimpan...'
+                : !availability.canCheckout
+                  ? 'Check-out (Belum Dibuka)'
+                  : isGeofenceRequired && geoState.status !== 'inside'
+                    ? getGeoLockedButtonLabel(geoState)
+                    : 'Check-out Sekarang'}
           </button>
 
           <p className="absen-checkout-status" role="status" aria-live="polite">
@@ -1746,6 +1831,12 @@ export default function AbsenPage({
           </div>
         )}
 
+        {!isOnline && (
+          <div className="offline-banner absen-offline-banner" role="status">
+            Koneksi terputus. Sambungkan internet sebelum melanjutkan absensi.
+          </div>
+        )}
+
         <div className="absen-office-banner">
           <div className="absen-office-kicker">
             <span className="absen-office-dot" aria-hidden="true" />
@@ -1766,7 +1857,9 @@ export default function AbsenPage({
         </div>
 
         {!office
-          ? renderUnknownOffice()
+          ? isLoading
+            ? renderLoadingSkeleton()
+            : renderUnknownOffice()
           : isLoading || (session && currentEmployee && deviceState.status === 'checking')
             ? renderLoadingSkeleton()
             : !session

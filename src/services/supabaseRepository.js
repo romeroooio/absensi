@@ -1186,6 +1186,13 @@ function buildRealtimeEvent(payload, mapper) {
   };
 }
 
+let realtimeChannelSeq = 0;
+
+function nextRealtimeChannelName(prefix) {
+  realtimeChannelSeq += 1;
+  return `${prefix}-${Date.now()}-${realtimeChannelSeq}`;
+}
+
 export function subscribeToWorkspaceChanges({
   onEmployeesChange,
   onAttendanceChange,
@@ -1196,7 +1203,7 @@ export function subscribeToWorkspaceChanges({
 }) {
   const client = assertClient();
   const channel = client
-    .channel('gsu-absensi-realtime')
+    .channel(nextRealtimeChannelName('gsu-absensi-realtime'))
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'employees' },
@@ -1223,6 +1230,41 @@ export function subscribeToWorkspaceChanges({
       { event: '*', schema: 'public', table: 'password_change_requests' },
       (payload) =>
         onPasswordRequestsChange?.(buildRealtimeEvent(payload, mapPasswordChangeRequestFromDb))
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'late_checkin_requests' },
+      (payload) =>
+        onLateRequestsChange?.(buildRealtimeEvent(payload, mapLateCheckinRequestFromDb))
+    )
+    .subscribe();
+
+  return () => {
+    client.removeChannel(channel);
+  };
+}
+
+/**
+ * Langganan realtime ringan khusus halaman /absen (tanpa tabel persetujuan yang
+ * tidak relevan). RLS membatasi event ke data milik karyawan yang login.
+ */
+export function subscribeToAbsenChanges({
+  onEmployeesChange,
+  onAttendanceChange,
+  onLateRequestsChange,
+} = {}) {
+  const client = assertClient();
+  const channel = client
+    .channel(nextRealtimeChannelName('gsu-absen-realtime'))
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'employees' },
+      (payload) => onEmployeesChange?.(buildRealtimeEvent(payload, mapEmployeeFromDb))
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'attendance_records' },
+      (payload) => onAttendanceChange?.(buildRealtimeEvent(payload, mapAttendanceFromDb))
     )
     .on(
       'postgres_changes',

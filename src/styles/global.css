@@ -2649,6 +2649,12 @@ p {
   margin-top: 2px;
 }
 
+.absen-offline-banner {
+  border: 1px solid var(--status-pending-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+}
+
 .empty-state {
   text-align: center;
   padding: 36px 16px;

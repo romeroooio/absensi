@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   invoke: vi.fn(),
   getSession: vi.fn(),
   signInWithPassword: vi.fn(),
+  channel: vi.fn(),
+  removeChannel: vi.fn(),
 }));
 
 vi.mock('../utils/supabase.js', () => ({
@@ -13,6 +15,8 @@ vi.mock('../utils/supabase.js', () => ({
     from: (...args) => mocks.from(...args),
     rpc: (...args) => mocks.rpc(...args),
     functions: { invoke: (...args) => mocks.invoke(...args) },
+    channel: (...args) => mocks.channel(...args),
+    removeChannel: (...args) => mocks.removeChannel(...args),
     auth: {
       getSession: (...args) => mocks.getSession(...args),
       signInWithPassword: (...args) => mocks.signInWithPassword(...args),
@@ -34,6 +38,8 @@ import {
   fetchOfficesAndShifts,
   recordQrCheckInToDb,
   recordQrCheckOutToDb,
+  subscribeToAbsenChanges,
+  subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from './supabaseRepository.js';
@@ -774,6 +780,83 @@ describe('leave decisions, audit logs, and device verification', () => {
       error: { code: '42P01', message: 'relation attendance_audit_logs does not exist' },
     });
     await expect(fetchAttendanceAuditLogs()).resolves.toEqual([]);
+  });
+
+  it('subscribes to scoped absen tables and unsubscribes with a unique channel', () => {
+    const channels = [];
+    mocks.channel.mockImplementation((name) => {
+      const channel = {
+        name,
+        handlers: [],
+        on: vi.fn((type, filter, handler) => {
+          channel.handlers.push({ type, filter, handler });
+          return channel;
+        }),
+        subscribe: vi.fn(() => channel),
+      };
+      channels.push(channel);
+      return channel;
+    });
+
+    const onAttendanceChange = vi.fn();
+    const onLateRequestsChange = vi.fn();
+    const onEmployeesChange = vi.fn();
+    const unsubscribe = subscribeToAbsenChanges({
+      onAttendanceChange,
+      onLateRequestsChange,
+      onEmployeesChange,
+    });
+
+    expect(channels).toHaveLength(1);
+    expect(channels[0].name).toMatch(/^gsu-absen-realtime-/);
+    expect(channels[0].handlers.map((h) => h.filter.table)).toEqual([
+      'employees',
+      'attendance_records',
+      'late_checkin_requests',
+    ]);
+    expect(channels[0].subscribe).toHaveBeenCalled();
+
+    const attendanceHandler = channels[0].handlers[1].handler;
+    attendanceHandler({
+      eventType: 'UPDATE',
+      new: makeAttendanceRow({ check_out_time: '16:00' }),
+    });
+    expect(onAttendanceChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        eventType: 'UPDATE',
+        record: expect.objectContaining({ id: 'att-1', checkOutTime: '16:00' }),
+      })
+    );
+
+    const lateHandler = channels[0].handlers[2].handler;
+    lateHandler({
+      eventType: 'UPDATE',
+      new: {
+        id: 'late-1',
+        employee_id: 'emp-1',
+        employee_name: 'Budi',
+        attendance_date: '2026-12-19',
+        office_id: 'sanur',
+        shift_code: 'pagi',
+        requested_time: '08:45',
+        reason: 'Macet',
+        status: 'Disetujui',
+      },
+    });
+    expect(onLateRequestsChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        record: expect.objectContaining({ id: 'late-1', status: 'Disetujui', kind: 'late' }),
+      })
+    );
+
+    unsubscribe();
+    expect(mocks.removeChannel).toHaveBeenCalledWith(channels[0]);
+
+    const unsub2 = subscribeToWorkspaceChanges({});
+    expect(channels[1].name).toMatch(/^gsu-absensi-realtime-/);
+    expect(channels[1].name).not.toBe(channels[0].name);
+    expect(channels[1].handlers).toHaveLength(6);
+    unsub2();
   });
 
   it('maps verifyOrRegisterTrustedDeviceInDb success and missing schema', async () => {
