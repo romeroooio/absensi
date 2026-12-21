@@ -197,7 +197,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), 3600);
+    const timer = setTimeout(() => setToast(null), toast.variant === 'error' ? 6000 : 3600);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -1540,7 +1540,15 @@ export default function App() {
           aria-live="polite"
         >
           {toast.variant === 'error' ? <WarningIcon /> : <CheckCircleIcon />}
-          <span>{toast.message}</span>
+          <span className="toast-message">{toast.message}</span>
+          <button
+            type="button"
+            className="toast-dismiss"
+            onClick={() => setToast(null)}
+            aria-label="Tutup notifikasi"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </div>
       )}
     </AppShell>

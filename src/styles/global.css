@@ -2588,10 +2588,11 @@ p {
   position: fixed;
   bottom: max(24px, env(safe-area-inset-bottom));
   right: 24px;
-  z-index: 60;
+  z-index: 70;
+  max-width: min(420px, calc(100vw - 32px));
   background: #18202c;
   color: #ffffff;
-  padding: 12px 18px;
+  padding: 12px 10px 12px 16px;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
   font-size: 13px;
@@ -2600,6 +2601,40 @@ p {
   align-items: center;
   gap: 8px;
   animation: toastSlideIn 210ms var(--ease-smooth);
+}
+
+.toast-message {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.toast-dismiss {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.toast-dismiss:hover,
+.toast-dismiss:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.toast--error .toast-dismiss:hover,
+.toast--error .toast-dismiss:focus-visible {
+  background: rgba(185, 28, 28, 0.1);
 }
 
 .toast--error {
