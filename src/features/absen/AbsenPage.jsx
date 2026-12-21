@@ -182,6 +182,8 @@ export default function AbsenPage({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimeoutRef = useRef(null);
   const [shiftCode, setShiftCode] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState('');
@@ -211,9 +213,38 @@ export default function AbsenPage({
       geoRequestIdRef.current += 1;
       geoAbortRef.current?.abort();
       geoAbortRef.current = null;
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
     },
     []
   );
+
+  const handleCopyAbsenLink = async () => {
+    const link = window.location.href;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      let textarea = null;
+      try {
+        textarea = document.createElement('textarea');
+        textarea.value = link;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+      } catch {
+        // Biarkan copied tetap false bila fallback juga gagal.
+      } finally {
+        if (textarea && textarea.parentNode) textarea.parentNode.removeChild(textarea);
+      }
+    }
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    setLinkCopied(copied);
+    copyTimeoutRef.current = setTimeout(() => setLinkCopied(false), 2500);
+  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -1824,10 +1855,14 @@ export default function AbsenPage({
         {inAppBrowserName && (
           <div className="inapp-browser-banner" role="status">
             <p>
-              Anda membuka halaman ini dari {inAppBrowserName}. Agar lokasi dan sesi login
-              tersimpan, buka kembali link absensi di{' '}
-              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Safari' : 'Chrome'}.
+              Anda membuka halaman ini dari {inAppBrowserName}. Agar izin lokasi dan sesi login
+              tersimpan, buka link ini di{' '}
+              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Safari' : 'Chrome'} melalui menu{' '}
+              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Bagikan' : '⋮'} &gt; Buka di Browser.
             </p>
+            <button type="button" className="btn btn-sm inapp-copy-btn" onClick={handleCopyAbsenLink}>
+              {linkCopied ? 'Link Tersalin' : 'Salin Link Absensi'}
+            </button>
           </div>
         )}
 

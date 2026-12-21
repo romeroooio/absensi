@@ -2631,6 +2631,7 @@ p {
 /* In-app WebView notice for /absen (e.g. Instagram / WhatsApp browser) */
 .inapp-browser-banner {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
   gap: 10px;
   width: 100%;
@@ -2642,6 +2643,10 @@ p {
   font-size: 13.5px;
   font-weight: 500;
   line-height: 1.5;
+}
+
+.inapp-copy-btn {
+  min-height: 44px;
 }
 
 .inapp-browser-banner svg {

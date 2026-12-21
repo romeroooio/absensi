@@ -263,6 +263,25 @@ describe('getPermissionDeniedMessage', () => {
     installNavigator({ userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7)' });
     expect(getPermissionDeniedMessage()).toContain('Izin situs');
   });
+
+  it('gives actionable in-app browser guidance instead of padlock steps', () => {
+    installNavigator({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36 WhatsApp/2.24.3',
+    });
+    const androidMessage = getPermissionDeniedMessage();
+    expect(androidMessage).toContain('WhatsApp');
+    expect(androidMessage).toContain('Chrome');
+    expect(androidMessage).not.toContain('ikon gembok');
+
+    installNavigator({
+      userAgent:
+        'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Instagram 320.0',
+    });
+    const iosMessage = getPermissionDeniedMessage();
+    expect(iosMessage).toContain('Instagram');
+    expect(iosMessage).toContain('Safari');
+  });
 });
 
 describe('requestCurrentPosition', () => {

@@ -20,6 +20,10 @@ const FACEBOOK_UA =
   'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 [FBAN/FB4A;FBAV/430.0.0.31.103;FBDM/{density=2.625,width=1080,height=2400,gravity=arm64-v8a,com.facebook.katana}';
 const GOOGLE_APP_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) GSA/289.0.462830071 Mobile/15E148 Safari/604.1';
+const TELEGRAM_UA =
+  'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36 Telegram/10.5.0';
+const TEAMS_UA =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Microsoft Teams/5.9.0';
 const SAFARI_UA =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 17_2 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.2 Mobile/15E148 Safari/604.1';
 const CHROME_UA =
@@ -80,6 +84,13 @@ describe('getInAppBrowserName / isInAppBrowser', () => {
   it('detects Google App via GSA', () => {
     expect(getInAppBrowserName(GOOGLE_APP_UA)).toBe('Google App');
     expect(isInAppBrowser(GOOGLE_APP_UA)).toBe(true);
+  });
+
+  it('detects Telegram and Microsoft Teams WebViews', () => {
+    expect(getInAppBrowserName(TELEGRAM_UA)).toBe('Telegram');
+    expect(isInAppBrowser(TELEGRAM_UA)).toBe(true);
+    expect(getInAppBrowserName(TEAMS_UA)).toBe('Microsoft Teams');
+    expect(isInAppBrowser(TEAMS_UA)).toBe(true);
   });
 
   it('returns null for a clean iOS Safari UA', () => {
