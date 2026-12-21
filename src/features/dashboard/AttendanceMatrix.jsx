@@ -467,6 +467,7 @@ export default function AttendanceMatrix({
 
   const handleSelectCellStatus = async (option) => {
     if (!openCellMenu || !onQuickUpdateAttendance || savingCellKey || savingCellRef.current) return;
+    setConfirmResetCell(false);
     const { emp, iso, record } = openCellMenu;
     const cellKey = `${emp.id}|${iso}`;
     const isAttendanceStatus = option.status === 'Hadir' || option.status === 'Terlambat';
