@@ -588,6 +588,12 @@ p {
   color: var(--text-muted);
 }
 
+.kpi-unit {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
 .kpi-value--status {
   display: flex;
   align-items: center;
@@ -4906,5 +4912,63 @@ html:has(.absen-shell) {
   .kpi-card,
   .absen-card {
     box-shadow: none;
+  }
+}
+
+/* Employee-facing polish: wrap long names/emails, keep mobile actions reachable. */
+.profile-info-list strong,
+.profile-intro strong,
+.profile-request-reason,
+.event-item-info strong,
+.event-item-info span,
+.panel-header p {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .page-header {
+    align-items: flex-start;
+  }
+
+  .page-header-actions {
+    width: 100%;
+  }
+
+  .page-header-actions > .btn,
+  .page-header-actions > .select-control {
+    flex: 1 1 160px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .kpi-card > div:first-child {
+    min-width: 0;
+  }
+
+  .kpi-value {
+    font-size: 22px;
+  }
+
+  .kpi-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .profile-request-head {
+    flex-wrap: wrap;
+  }
+
+  .calendar-mobile-legend {
+    row-gap: 10px;
   }
 }

@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatFullDateId,
   formatIsoDate,
   getEmployeeDayStatus,
+  getPeriodSummary,
   getRecapPeriodStartIso,
   getTodayIso,
   parseIsoDate,
@@ -35,14 +36,23 @@ export default function EmployeeDashboardPage({
   );
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
   const [periodError, setPeriodError] = useState('');
+  const [isPeriodLoading, setIsPeriodLoading] = useState(false);
+  const periodRequestIdRef = useRef(0);
 
   const loadPeriod = useCallback(async () => {
     if (!onEnsurePeriodLoaded) return;
+    const requestId = periodRequestIdRef.current + 1;
+    periodRequestIdRef.current = requestId;
+    setIsPeriodLoading(true);
     try {
       await onEnsurePeriodLoaded(periodStartDate);
-      setPeriodError('');
+      if (requestId === periodRequestIdRef.current) setPeriodError('');
     } catch {
-      setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+      if (requestId === periodRequestIdRef.current) {
+        setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+      }
+    } finally {
+      if (requestId === periodRequestIdRef.current) setIsPeriodLoading(false);
     }
   }, [periodStartDate, onEnsurePeriodLoaded]);
 
@@ -61,12 +71,20 @@ export default function EmployeeDashboardPage({
     setPeriodStartDate(getRecapPeriodStartIso(todayIso));
   };
 
-  const myRequests = currentEmployee
-    ? requests.filter((req) => req.employeeId === currentEmployee.id)
-    : [];
-  const myAttendanceRecords = currentEmployee
-    ? attendanceRecords.filter((rec) => rec.employeeId === currentEmployee.id)
-    : [];
+  const myRequests = useMemo(
+    () =>
+      currentEmployee
+        ? requests.filter((req) => req.employeeId === currentEmployee.id)
+        : [],
+    [requests, currentEmployee]
+  );
+  const myAttendanceRecords = useMemo(
+    () =>
+      currentEmployee
+        ? attendanceRecords.filter((rec) => rec.employeeId === currentEmployee.id)
+        : [],
+    [attendanceRecords, currentEmployee]
+  );
 
   const myTodayStatus = currentEmployee
     ? getEmployeeDayStatus(
@@ -77,17 +95,39 @@ export default function EmployeeDashboardPage({
         undefined,
         todayIso
       )
-    : { label: 'Belum' };
+    : { code: 'not-yet', label: 'Belum' };
 
-  const myPresentCount =
-    currentEmployee && (myTodayStatus.code === 'present' || myTodayStatus.code === 'late')
-      ? 1
-      : 0;
-  const myNotYetCount = currentEmployee && myTodayStatus.code === 'not-yet' ? 1 : 0;
+  const periodSummary = useMemo(
+    () =>
+      currentEmployee
+        ? getPeriodSummary(currentEmployee, periodStartDate, requests, attendanceRecords, todayIso)
+        : null,
+    [currentEmployee, periodStartDate, requests, attendanceRecords, todayIso]
+  );
 
   const myRemainingLeave = currentEmployee
     ? Math.max(0, (Number(currentEmployee.leaveQuota) || 0) - (Number(currentEmployee.usedLeave) || 0))
     : 0;
+  const myPendingRequests = myRequests.filter((req) => req.status === 'Menunggu').length;
+
+  if (!currentEmployee) {
+    return (
+      <>
+        <div className="page-header">
+          <div>
+            <h1>Dashboard Absensi</h1>
+            <p>{formatFullDateId(todayIso)}</p>
+          </div>
+        </div>
+        <div className="panel">
+          <div className="empty-state">
+            Akun Anda belum terhubung ke data karyawan. Hubungi Manajer/HR untuk menghubungkan
+            profil sebelum menggunakan dashboard.
+          </div>
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -95,7 +135,7 @@ export default function EmployeeDashboardPage({
         <div>
           <h1>Dashboard Absensi</h1>
           <p>
-            {formatFullDateId(todayIso)} · Status absensi saya hari ini
+            {formatFullDateId(todayIso)} · Ringkasan absensi saya
           </p>
         </div>
         <div className="page-header-actions">
@@ -103,25 +143,21 @@ export default function EmployeeDashboardPage({
             type="button"
             className="btn btn-primary"
             onClick={() => setIsLeaveModalOpen(true)}
-            disabled={!currentEmployee}
           >
             <PlusIcon />
-            <span>Ajukan Cuti</span>
+            <span>Ajukan Cuti / Izin</span>
           </button>
         </div>
       </div>
 
-      <section className="kpi-grid" aria-label="Ringkasan hari ini">
+      <section className="kpi-grid" aria-label="Ringkasan absensi saya">
         <article className="kpi-card">
           <div>
-            <div className="kpi-label">Sudah Absen</div>
-            <div className="kpi-value">
-              {myPresentCount}{' '}
-              <span style={{ fontSize: '15px', color: 'var(--text-muted)' }}>
-                / {employees.length}
-              </span>
+            <div className="kpi-label">Status Hari Ini</div>
+            <div className="kpi-value kpi-value--status">
+              <StatusBadge status={myTodayStatus.code} text={myTodayStatus.label} />
             </div>
-            <div className="kpi-note">Status saya hari ini</div>
+            <div className="kpi-note">Check-in &amp; check-out via scan QR kantor</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <CheckCircleIcon />
@@ -130,27 +166,11 @@ export default function EmployeeDashboardPage({
 
         <article className="kpi-card">
           <div>
-            <div className="kpi-label">Belum Absen</div>
+            <div className="kpi-label">Hadir Periode Ini</div>
             <div className="kpi-value">
-              {myNotYetCount}{' '}
-              <span style={{ fontSize: '15px', color: 'var(--text-muted)' }}>
-                / {employees.length}
-              </span>
+              {periodSummary?.presentDays ?? 0} <span className="kpi-unit">hari</span>
             </div>
-            <div className="kpi-note">Saya belum tercatat hari ini</div>
-          </div>
-          <div className="kpi-icon" aria-hidden="true">
-            <ClockIcon />
-          </div>
-        </article>
-
-        <article className="kpi-card">
-          <div>
-            <div className="kpi-label">Sisa Cuti Saya</div>
-            <div className="kpi-value">{myRemainingLeave} hari</div>
-            <div className="kpi-note">
-              Kuota {Number(currentEmployee?.leaveQuota) || 0} hari
-            </div>
+            <div className="kpi-note">Termasuk status Terlambat</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <CalendarIcon />
@@ -159,17 +179,36 @@ export default function EmployeeDashboardPage({
 
         <article className="kpi-card">
           <div>
-            <div className="kpi-label">Status Saya Hari Ini</div>
-            <div className="kpi-value kpi-value--status">
-              <StatusBadge status={myTodayStatus.code} text={myTodayStatus.label} />
+            <div className="kpi-label">Sisa Cuti Saya</div>
+            <div className="kpi-value">
+              {myRemainingLeave} <span className="kpi-unit">hari</span>
             </div>
-            <div className="kpi-note">Check-in &amp; check-out via scan QR kantor</div>
+            <div className="kpi-note">Kuota {Number(currentEmployee.leaveQuota) || 0} hari</div>
+          </div>
+          <div className="kpi-icon" aria-hidden="true">
+            <ClockIcon />
+          </div>
+        </article>
+
+        <article className="kpi-card">
+          <div>
+            <div className="kpi-label">Pengajuan Menunggu</div>
+            <div className="kpi-value">
+              {myPendingRequests} <span className="kpi-unit">pengajuan</span>
+            </div>
+            <div className="kpi-note">Cuti &amp; izin menunggu persetujuan HR</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <EmployeesIcon />
           </div>
         </article>
       </section>
+
+      {isPeriodLoading && (
+        <p className="absen-skeleton-caption" role="status" aria-live="polite">
+          Memuat periode absensi...
+        </p>
+      )}
 
       {periodError && (
         <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
