@@ -1,6 +1,7 @@
 -- Migrasi A (Backward-Compatible Hardening): hardening RPC Izin Terlambat + guard cuti disetujui
--- pada check-in QR. AMAN dijalankan SEBELUM frontend PR di-merge: policy insert/update/delete
--- langsung pada late_checkin_requests masih dibuka sampai migrasi 20261232 dijalankan.
+-- pada check-in QR. JALANKAN SETELAH 20261231_tanjung_benoa_weekend_end_time.sql terkonfirmasi
+-- terpasang di Supabase Production, dan SEBELUM frontend PR #9 di-merge: policy insert/update/delete
+-- langsung pada late_checkin_requests masih dibuka sampai migrasi 20261233 dijalankan.
 -- - decide_late_checkin_request:
 --   * kunci baris public.employees FOR UPDATE lebih dulu (urutan lock sama dengan
 --     submit_qr_attendance: employees -> late_checkin_requests -> attendance_records ->
@@ -20,7 +21,8 @@
 --     buka -10 menit, tutup +30 menit setelah jam mulai (CHECKIN_NOT_OPEN / LATE_REQUEST_NOT_ALLOWED).
 --   * menolak bila sudah check-in, catatan manual non-kehadiran / manual non-Terlambat, atau
 --     ada leave_requests aktif yang tumpang tindih (LEAVE_OVERLAP).
--- - submit_qr_attendance: salinan verbatim 20261230 + guard cuti/izin Disetujui pada check-in.
+-- - submit_qr_attendance: definisi 20261231_tanjung_benoa_weekend_end_time (seluruh logika
+--   weekend_end_time dipertahankan utuh) + guard cuti/izin Disetujui pada check-in.
 -- - Constraint data late_checkin_requests ditambahkan NOT VALID agar rollout produksi aman
 --   (baris lama tidak divalidasi ulang; baris baru wajib sesuai).
 -- Idempoten: create or replace function, drop/add constraint via cek pg_constraint.
@@ -428,12 +430,15 @@ begin
 end $$;
 
 -- ============================================================================
--- 4. submit_qr_attendance: salinan verbatim 20261230 + guard cuti/izin disetujui pada check-in.
---    SELURUH invarian 20261222-20261230 dipertahankan byte-identik: geofence fail-open bila
---    kantor belum diatur, Device Binding nonaktif, Haversine 6371000, placeholder %, waktu
---    server WITA, fraud_flags (NO_GPS_VERIFICATION, SHARED_DEVICE_SAME_DAY, IDENTICAL_COORDS),
+-- 4. submit_qr_attendance: definisi verbatim 20261231_tanjung_benoa_weekend_end_time
+--    (weekend_end_time Sabtu-Minggu WITA; check-out buka pukul 21:40. Seluruh invarian
+--    20261222-20261231 dipertahankan: geofence fail-open bila kantor belum diatur,
+--    Device Binding nonaktif, Haversine 6371000, placeholder %, waktu server WITA,
+--    fraud_flags (NO_GPS_VERIFICATION, SHARED_DEVICE_SAME_DAY, IDENTICAL_COORDS),
 --    set_config('app.attendance_mutation_source', 'qr-absen', true), jendela -10..+30 menit,
---    guard NON_ATTENDANCE_RECORD_EXISTS/OFF, dan check-out -20 menit.
+--    guard NON_ATTENDANCE_RECORD_EXISTS/OFF, dan check-out -20 menit)
+--    + guard cuti/izin Disetujui pada check-in (LEAVE_OVERLAP).
+-- ============================================================================
 create or replace function public.submit_qr_attendance(
   p_office_id text,
   p_shift_code text,
@@ -460,6 +465,9 @@ declare
   v_shift_code text;
   v_now timestamp;
   v_today date;
+  v_is_weekend boolean := false;
+  v_effective_end_time time;
+  v_effective_shift_label text;
   v_hhmm text;
   v_minutes integer;
   v_start_min integer;
@@ -566,6 +574,7 @@ begin
   -- Waktu resmi server dalam WITA (Asia/Makassar).
   v_now := now() at time zone 'Asia/Makassar';
   v_today := v_now::date;
+  v_is_weekend := extract(dow from v_now)::integer in (0, 6);
   v_hhmm := to_char(v_now, 'HH24:MI');
   v_minutes := extract(hour from v_now)::integer * 60 + extract(minute from v_now)::integer;
 
@@ -581,6 +590,16 @@ begin
     if not found then
       raise exception 'SHIFT_INVALID: Shift tidak tersedia untuk kantor ini.';
     end if;
+
+    v_effective_end_time := case
+      when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
+      else v_shift.end_time
+    end;
+    v_effective_shift_label := case
+      when v_is_weekend and v_shift.weekend_end_time is not null
+        then regexp_replace(v_shift.label, '–\d{2}\.\d{2}\)', '–' || to_char(v_effective_end_time, 'HH24.MI') || ')')
+      else v_shift.label
+    end;
 
     v_start_min := extract(hour from v_shift.start_time)::integer * 60
       + extract(minute from v_shift.start_time)::integer;
@@ -624,7 +643,7 @@ begin
         v_existing.status;
     end if;
 
-    -- Guard cuti/izin disetujui (20261231): check-in QR tidak boleh menutupi
+    -- Guard cuti/izin disetujui (20261232): check-in QR tidak boleh menutupi
     -- pengajuan yang sudah disetujui HR pada tanggal hari ini (WITA).
     select type into v_leave_type
     from public.leave_requests
@@ -687,7 +706,7 @@ begin
       v_office_id,
       v_office.name,
       v_shift.shift_code,
-      v_shift.label,
+      v_effective_shift_label,
       'qr-absen',
       '',
       v_device_id,
@@ -777,8 +796,12 @@ begin
       raise exception 'SHIFT_INVALID: Jadwal shift untuk data check-in ini tidak ditemukan.';
     end if;
 
-    v_end_min := extract(hour from v_shift.end_time)::integer * 60
-      + extract(minute from v_shift.end_time)::integer;
+    v_effective_end_time := case
+      when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
+      else v_shift.end_time
+    end;
+    v_end_min := extract(hour from v_effective_end_time)::integer * 60
+      + extract(minute from v_effective_end_time)::integer;
     v_unlock_min := greatest(0, v_end_min - 20);
 
     if v_minutes < v_unlock_min then

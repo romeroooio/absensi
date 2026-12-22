@@ -91,9 +91,10 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
      16. `20261228_anti_fraud_telemetry_and_audit.sql`
      17. `20261229_revoke_trigger_fn_execute.sql`
      18. `20261230_late_checkin_approval_and_off_status.sql`
-     19. `20261231_late_checkin_rpc_hardening.sql` *(Migration A — jalankan SEBELUM merge frontend)*
-     20. `20261232_lockdown_late_checkin_direct_writes.sql` *(Migration B — jalankan HANYA SETELAH deploy Vercel READY)*
-   - **Urutan deploy zero-downtime:** (1) jalankan Migration A di Supabase Production, (2) merge PR frontend & pastikan deploy Vercel `READY`, (3) jalankan Migration B untuk mengunci direct write `late_checkin_requests`.
+     19. `20261231_tanjung_benoa_weekend_end_time.sql`
+     20. `20261232_late_checkin_rpc_hardening.sql` *(Migration A — jalankan SETELAH `20261231` terkonfirmasi terpasang di prod, SEBELUM merge frontend PR #9)*
+     21. `20261233_lockdown_late_checkin_direct_writes.sql` *(Migration B — jalankan HANYA SETELAH PR #9 di-merge & deploy Vercel READY)*
+   - **Urutan deploy zero-downtime:** (0) pastikan `20261231_tanjung_benoa_weekend_end_time.sql` sudah terpasang di Supabase Production, (1) jalankan Migration A, (2) merge PR #9 & pastikan deploy Vercel `READY`, (3) jalankan Migration B untuk mengunci direct write `late_checkin_requests`.
    - Deploy Edge Functions [`create-employee-account`](./supabase/functions/create-employee-account/index.ts) dan [`change-own-password`](./supabase/functions/change-own-password/index.ts) dengan `verify_jwt: true` (dinyatakan di [`supabase/config.toml`](./supabase/config.toml)).
      - *(Opsional)* Set secret **`ALLOWED_ORIGINS`** (daftar origin dipisah koma) bila menggunakan domain kustom/preview baru; jika belum diset, kedua function otomatis memakai fallback allowlist produksi (`https://absensi-psi-nine.vercel.app`, URL preview Vercel proyek ini, serta `http://localhost` / `http://127.0.0.1`).
    - Tambahkan akun Manajer/HR dan profil awal mengikuti panduan di [`docs/SUPABASE_SETUP.md`](./docs/SUPABASE_SETUP.md) dan [`docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md`](./docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md).

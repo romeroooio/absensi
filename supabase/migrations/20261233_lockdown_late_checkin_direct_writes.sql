@@ -1,9 +1,10 @@
 -- Migrasi B (Direct-Write Lockdown): kunci semua tulis langsung ke public.late_checkin_requests.
 --
 -- ============================================================================
--- PERINGATAN URUTAN DEPLOY — JANGAN JALANKAN MIGRASI INI SEBELUM:
---   1. Migrasi 20261231_late_checkin_rpc_hardening.sql sudah dijalankan di Supabase Production.
---   2. PR frontend (createLateCheckinRequestInDb -> RPC submit_late_checkin_request) sudah
+-- PERINGATAN URUTAN DEPLOY — JALANKAN MIGRASI INI HANYA SETELAH PR #9 DI-MERGE DAN VERCEL READY:
+--   1. Migrasi 20261232_late_checkin_rpc_hardening.sql sudah dijalankan di Supabase Production
+--      (setelah prasyarat 20261231_tanjung_benoa_weekend_end_time.sql terkonfirmasi terpasang).
+--   2. PR #9 (createLateCheckinRequestInDb -> RPC submit_late_checkin_request) sudah
 --      di-merge ke main dan deploy Vercel berstatus READY.
 -- Jika dijalankan lebih awal, frontend lama yang masih direct INSERT ke late_checkin_requests
 -- akan gagal "permission denied" / RLS violation.

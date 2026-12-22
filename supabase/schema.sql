@@ -664,7 +664,7 @@ grant execute on function public.register_first_trusted_device(text, text) to au
 
 -- RPC absensi QR: validasi geofence, akurasi GPS, device binding, shift, waktu WITA,
 -- telemetri silent + fraud_flags Anti-Fraud Fase 1 (20261228; flag-only, tidak memblokir),
--- dan guard cuti/izin Disetujui pada check-in (20261231).
+-- dan guard cuti/izin Disetujui pada check-in (20261232, di atas definisi 20261231 weekend).
 create or replace function public.submit_qr_attendance(
   p_office_id text,
   p_shift_code text,
@@ -869,7 +869,7 @@ begin
         v_existing.status;
     end if;
 
-    -- Guard cuti/izin disetujui (20261231): check-in QR tidak boleh menutupi
+    -- Guard cuti/izin disetujui (20261232): check-in QR tidak boleh menutupi
     -- pengajuan yang sudah disetujui HR pada tanggal hari ini (WITA).
     select type into v_leave_type
     from public.leave_requests
@@ -1436,7 +1436,7 @@ $$;
 revoke all on function public.decide_password_change_request(uuid, text, text) from public, anon;
 grant execute on function public.decide_password_change_request(uuid, text, text) to authenticated;
 
--- 20261230 + 20261231 + 20261232: Tabel pengajuan izin terlambat, RPC server-authoritative
+-- 20261230 + 20261232 + 20261233: Tabel pengajuan izin terlambat, RPC server-authoritative
 -- (submit_late_checkin_request, decide_late_checkin_request), dan lockdown direct write.
 create table if not exists public.late_checkin_requests (
   id uuid primary key default gen_random_uuid(),
@@ -1468,7 +1468,7 @@ create unique index if not exists uq_late_checkin_requests_one_pending_per_day
   on public.late_checkin_requests (employee_id, attendance_date)
   where status = 'Menunggu';
 
--- Constraint data (20261231, NOT VALID agar rollout produksi aman): format jam HH:MM 24 jam
+-- Constraint data (20261232, NOT VALID agar rollout produksi aman): format jam HH:MM 24 jam
 -- dan panjang alasan 5-500 karakter setelah trim.
 do $$
 begin
@@ -1497,7 +1497,7 @@ end $$;
 
 alter table public.late_checkin_requests enable row level security;
 
--- Direct write dikunci (setara migrasi 20261232): satu-satunya jalur tulis adalah RPC
+-- Direct write dikunci (setara migrasi 20261233): satu-satunya jalur tulis adalah RPC
 -- SECURITY DEFINER submit_late_checkin_request (pengajuan) dan decide_late_checkin_request
 -- (keputusan HR). authenticated hanya boleh SELECT sesuai RLS; service_role tetap penuh.
 revoke insert, update, delete on public.late_checkin_requests from authenticated;
@@ -1685,7 +1685,7 @@ $$;
 revoke all on function public.decide_late_checkin_request(uuid, text, text) from public, anon;
 grant execute on function public.decide_late_checkin_request(uuid, text, text) to authenticated;
 
--- RPC pengajuan Izin Terlambat server-authoritative (20261231): field diturunkan dari DB + WITA.
+-- RPC pengajuan Izin Terlambat server-authoritative (20261232): field diturunkan dari DB + WITA.
 create or replace function public.submit_late_checkin_request(
   p_office_id text,
   p_shift_code text,
