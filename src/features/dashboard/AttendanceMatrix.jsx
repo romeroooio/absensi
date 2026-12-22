@@ -31,6 +31,11 @@ const OFFICE_NAME_BY_ID = new Map(OFFICE_LIST.map((office) => [office.id, office
 
 const HIDDEN_MOBILE_STATUS_CODES = new Set(['off', 'leave', 'sick', 'absent']);
 
+export function resolveMobileSelectedIso(days, todayIso) {
+  if (!Array.isArray(days) || days.length === 0) return todayIso;
+  return days.some((day) => day?.iso === todayIso) ? todayIso : days[0].iso;
+}
+
 const MATRIX_QUICK_STATUS_OPTIONS = [
   { id: 'pagi', status: 'Hadir', shiftId: 'pagi', shiftLabel: 'Pagi', code: 'present', label: 'Pagi' },
   { id: 'sore', status: 'Hadir', shiftId: 'sore', shiftLabel: 'Sore', code: 'present', label: 'Sore' },
@@ -353,8 +358,8 @@ export default function AttendanceMatrix({
   onQuickDeleteAttendance,
 }) {
   const days = useMemo(() => getRecapPeriodDays(periodStartDate), [periodStartDate]);
-  const firstDay = days[0];
-  const lastDay = days[days.length - 1];
+  const firstDay = days[0] || { iso: todayIso };
+  const lastDay = days[days.length - 1] || firstDay;
   const startYear = firstDay.iso.slice(0, 4);
   const endYear = lastDay.iso.slice(0, 4);
   const periodLabel =
@@ -367,7 +372,7 @@ export default function AttendanceMatrix({
   const [mascotPopKey, setMascotPopKey] = useState(0);
   const [todayPopKey, setTodayPopKey] = useState(0);
   const [selectedMobileIso, setSelectedMobileIso] = useState(() =>
-    days.some((day) => day.iso === todayIso) ? todayIso : days[0].iso
+    resolveMobileSelectedIso(days, todayIso)
   );
   const [selectedMobileOfficeId, setSelectedMobileOfficeId] = useState('all');
   const [isOfficeMenuOpen, setIsOfficeMenuOpen] = useState(false);
@@ -617,7 +622,7 @@ export default function AttendanceMatrix({
 
   // Setiap kali periode berganti, arahkan scroll ke awal periode atau langsung ke kolom Hari Ini.
   useEffect(() => {
-    const nextMobileIso = days.some((day) => day.iso === todayIso) ? todayIso : days[0].iso;
+    const nextMobileIso = resolveMobileSelectedIso(days, todayIso);
     setSelectedMobileIso(nextMobileIso);
 
     if (pendingScrollToTodayRef.current) {
@@ -656,9 +661,10 @@ export default function AttendanceMatrix({
     onResetPeriod();
   }
 
-  const activeMobileIso = days.some((day) => day.iso === selectedMobileIso)
-    ? selectedMobileIso
-    : days[0].iso;
+  const activeMobileIso =
+    days.length > 0 && days.some((day) => day.iso === selectedMobileIso)
+      ? selectedMobileIso
+      : days[0]?.iso || todayIso;
 
   const mobileEmployeeRows = useMemo(
     () =>

@@ -20,6 +20,10 @@ function toOfficeSnapshot(office) {
   };
 }
 
+export function shouldSyncOfficeSnapshot(isDirty) {
+  return !isDirty;
+}
+
 function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   const isConfigured = hasOfficeGeofence(office);
   const [savedSnapshot, setSavedSnapshot] = useState(() => toOfficeSnapshot(office));
@@ -34,6 +38,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [copyState, setCopyState] = useState('');
   const copyTimeoutRef = useRef(null);
+  const dirtyRef = useRef(false);
 
   const isDirty =
     latitude.trim() !== savedSnapshot.latitude.trim() ||
@@ -52,6 +57,14 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   }, [office.id, isDirty, onDirtyChange]);
 
   useEffect(() => {
+    dirtyRef.current = isDirty;
+  }, [isDirty]);
+
+  useEffect(() => {
+    // Jangan timpa edit manual yang belum tersimpan saat props office berubah
+    // (mis. refetch setelah tab kembali terlihat); hanya sinkron dari props
+    // bila baris bersih.
+    if (!shouldSyncOfficeSnapshot(dirtyRef.current)) return;
     const snapshot = toOfficeSnapshot(office);
     setSavedSnapshot(snapshot);
     setLatitude(snapshot.latitude);
