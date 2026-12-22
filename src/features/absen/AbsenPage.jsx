@@ -338,8 +338,8 @@ export default function AbsenPage({
   }, [office]);
 
   const availableShifts = useMemo(
-    () => (office ? getShiftsForOffice(office.id, officeShifts) : []),
-    [office, officeShifts]
+    () => (office ? getShiftsForOffice(office.id, officeShifts, now) : []),
+    [office, officeShifts, now]
   );
 
   useEffect(() => {
@@ -663,7 +663,7 @@ export default function AbsenPage({
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const selectedShift = getShiftByCode(office.id, shiftCode, officeShifts);
+    const selectedShift = getShiftByCode(office.id, shiftCode, officeShifts, new Date());
     if (!selectedShift) {
       setErrors({ shiftCode: 'Shift tidak tersedia untuk kantor ini.' });
       return;
@@ -763,7 +763,7 @@ export default function AbsenPage({
     }
 
     const latestCheckoutWindow = getCheckoutAvailability(
-      getShiftByCode(todayRecord.officeId || office.id, todayRecord.shiftId, officeShifts) ||
+      getShiftByCode(todayRecord.officeId || office.id, todayRecord.shiftId, officeShifts, new Date()) ||
         todayRecord.shiftId,
       new Date(),
       todayRecord.officeId || office.id,
@@ -882,7 +882,7 @@ export default function AbsenPage({
       return;
     }
 
-    const selectedShift = shiftCode ? getShiftByCode(office.id, shiftCode, officeShifts) : null;
+    const selectedShift = shiftCode ? getShiftByCode(office.id, shiftCode, officeShifts, new Date()) : null;
     if (!selectedShift) {
       setLateReqError('Pilih shift kerja Anda terlebih dahulu.');
       return;
@@ -1399,7 +1399,7 @@ export default function AbsenPage({
     const allShiftsClosed = availableShifts.length > 0 && !hasAnyOpenShift;
 
     const selectedShiftObj =
-      office && shiftCode ? getShiftByCode(office.id, shiftCode, officeShifts) : null;
+      office && shiftCode ? getShiftByCode(office.id, shiftCode, officeShifts, now) : null;
     const checkInAvailability = selectedShiftObj
       ? getCheckInAvailability(selectedShiftObj, now, office.id, officeShifts)
       : null;
@@ -1690,7 +1690,7 @@ export default function AbsenPage({
 
   const renderCheckoutStage = () => {
     const targetOfficeId = todayRecord.officeId || office.id;
-    const shiftObj = getShiftByCode(targetOfficeId, todayRecord.shiftId, officeShifts);
+    const shiftObj = getShiftByCode(targetOfficeId, todayRecord.shiftId, officeShifts, now);
     const shiftDisplay = todayRecord.shiftLabel || shiftObj?.label || todayRecord.shiftId || '-';
     const availability = getCheckoutAvailability(
       shiftObj || todayRecord.shiftId,
@@ -1797,7 +1797,7 @@ export default function AbsenPage({
 
   const renderCompletedStage = () => {
     const targetOfficeId = todayRecord.officeId || office.id;
-    const shiftObj = getShiftByCode(targetOfficeId, todayRecord.shiftId, officeShifts);
+    const shiftObj = getShiftByCode(targetOfficeId, todayRecord.shiftId, officeShifts, now);
     const shiftDisplay = todayRecord.shiftLabel || shiftObj?.label || todayRecord.shiftId || '-';
 
     return (
@@ -1842,7 +1842,7 @@ export default function AbsenPage({
 
   const renderOfficeMismatchError = () => {
     const targetOfficeId = todayRecord.officeId || office.id;
-    const shiftObj = getShiftByCode(targetOfficeId, todayRecord.shiftId, officeShifts);
+    const shiftObj = getShiftByCode(targetOfficeId, todayRecord.shiftId, officeShifts, now);
     const shiftDisplay = todayRecord.shiftLabel || shiftObj?.label || todayRecord.shiftId || '-';
 
     return (

@@ -335,10 +335,19 @@ export async function fetchOfficesAndShifts() {
       .order('name', { ascending: true });
   }
 
-  const shiftsRes = await client
+  let hasWeekendEndColumn = true;
+  let shiftsRes = await client
     .from('office_shifts')
-    .select('id, office_id, shift_code, label, start_time, end_time, sort_order')
+    .select('id, office_id, shift_code, label, start_time, end_time, weekend_end_time, sort_order')
     .order('sort_order', { ascending: true });
+
+  if (shiftsRes.error && shiftsRes.error.code === '42703') {
+    hasWeekendEndColumn = false;
+    shiftsRes = await client
+      .from('office_shifts')
+      .select('id, office_id, shift_code, label, start_time, end_time, sort_order')
+      .order('sort_order', { ascending: true });
+  }
 
   if (officesRes.error) throw officesRes.error;
   if (shiftsRes.error) throw shiftsRes.error;
@@ -352,6 +361,7 @@ export async function fetchOfficesAndShifts() {
     label: row.label,
     startTime: row.start_time,
     endTime: row.end_time,
+    ...(hasWeekendEndColumn ? { weekendEndTime: row.weekend_end_time || null } : {}),
     sortOrder: row.sort_order,
   }));
 

@@ -34,13 +34,21 @@ export const OFFICE_SHIFTS_BY_OFFICE = {
   ],
   'tanjung-benoa': [
     { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–16.00)', startTime: '08:00', checkoutTime: '16:00' },
-    { id: 'sore', code: 'sore', label: 'Sore (15.00–23.00)', startTime: '15:00', checkoutTime: '23:00' },
+    {
+      id: 'sore',
+      code: 'sore',
+      label: 'Sore (15.00–23.00)',
+      startTime: '15:00',
+      checkoutTime: '23:00',
+      weekendCheckoutTime: '22:00',
+    },
     {
       id: 'pagi-sore',
       code: 'pagi-sore',
       label: 'Pagi dan Sore (08.00–23.00)',
       startTime: '08:00',
       checkoutTime: '23:00',
+      weekendCheckoutTime: '22:00',
     },
   ],
   'ks-square': [
@@ -98,28 +106,67 @@ export function resolveOfficeFromLocation(
   }
 }
 
-export function getShiftsForOffice(officeId, dbShifts = []) {
+export function isWitaWeekend(dateObj = new Date()) {
+  const { year, month, day } = getWitaParts(dateObj);
+  const dow = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  return dow === 0 || dow === 6;
+}
+
+function resolveShiftForDate(shift, dateObj = new Date()) {
+  if (!shift) return null;
+  const weekendEnd = shift.weekendCheckoutTime
+    ? String(shift.weekendCheckoutTime).slice(0, 5)
+    : null;
+  if (weekendEnd && isWitaWeekend(dateObj)) {
+    const endDisplay = weekendEnd.replace(':', '.');
+    const updatedLabel = String(shift.label || '').replace(/–\d{2}\.\d{2}\)/, `–${endDisplay})`);
+    return {
+      ...shift,
+      checkoutTime: weekendEnd,
+      label: updatedLabel,
+    };
+  }
+  return shift;
+}
+
+export function getShiftsForOffice(officeId, dbShifts = [], nowDate = new Date()) {
   if (!officeId) return [];
+  const localShifts = OFFICE_SHIFTS_BY_OFFICE[officeId] || [];
   const matchingDbShifts = Array.isArray(dbShifts)
     ? dbShifts.filter((shift) => shift.officeId === officeId)
     : [];
 
   if (matchingDbShifts.length > 0) {
-    return matchingDbShifts.map((shift) => ({
-      id: shift.shiftCode,
-      code: shift.shiftCode,
-      label: shift.label,
-      startTime: String(shift.startTime || '').slice(0, 5),
-      checkoutTime: String(shift.endTime || '').slice(0, 5),
-    }));
+    return matchingDbShifts.map((shift) => {
+      const localMatch = localShifts.find(
+        (item) => item.code === shift.shiftCode || item.id === shift.shiftCode
+      );
+      const weekendCheckoutTime =
+        shift.weekendEndTime !== undefined
+          ? shift.weekendEndTime
+            ? String(shift.weekendEndTime).slice(0, 5)
+            : null
+          : localMatch?.weekendCheckoutTime || null;
+      return resolveShiftForDate(
+        {
+          id: shift.shiftCode,
+          code: shift.shiftCode,
+          label: shift.label,
+          startTime: String(shift.startTime || '').slice(0, 5),
+          checkoutTime: String(shift.endTime || '').slice(0, 5),
+          ...(weekendCheckoutTime ? { weekendCheckoutTime } : {}),
+        },
+        nowDate
+      );
+    });
   }
 
-  return OFFICE_SHIFTS_BY_OFFICE[officeId] || [];
+  return localShifts.map((shift) => resolveShiftForDate(shift, nowDate));
 }
 
-export function getShiftByCode(officeId, shiftCode, dbShifts = []) {
+export function getShiftByCode(officeId, shiftCode, dbShifts = [], nowDate = new Date()) {
   if (!officeId || !shiftCode) return null;
-  const shifts = getShiftsForOffice(officeId, dbShifts);
+  const shifts = getShiftsForOffice(officeId, dbShifts, nowDate);
   return shifts.find((shift) => shift.id === shiftCode || shift.code === shiftCode) || null;
 }
 
@@ -216,8 +263,8 @@ export function getCheckInAvailability(
 export function getCheckoutAvailability(shiftOrCode, nowDate = new Date(), officeId = null, dbShifts = []) {
   const shift =
     shiftOrCode && typeof shiftOrCode === 'object'
-      ? shiftOrCode
-      : getShiftByCode(officeId, shiftOrCode, dbShifts);
+      ? resolveShiftForDate(shiftOrCode, nowDate)
+      : getShiftByCode(officeId, shiftOrCode, dbShifts, nowDate);
 
   if (!shift || !shift.checkoutTime) {
     return {

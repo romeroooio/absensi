@@ -43,6 +43,7 @@ create table if not exists public.office_shifts (
   label text not null,
   start_time time not null,
   end_time time not null,
+  weekend_end_time time,
   sort_order smallint not null default 0,
   unique (office_id, shift_code)
 );
@@ -689,6 +690,9 @@ declare
   v_shift_code text;
   v_now timestamp;
   v_today date;
+  v_is_weekend boolean := false;
+  v_effective_end_time time;
+  v_effective_shift_label text;
   v_hhmm text;
   v_minutes integer;
   v_start_min integer;
@@ -794,6 +798,7 @@ begin
   -- Waktu resmi server dalam WITA (Asia/Makassar).
   v_now := now() at time zone 'Asia/Makassar';
   v_today := v_now::date;
+  v_is_weekend := extract(dow from v_now)::integer in (0, 6);
   v_hhmm := to_char(v_now, 'HH24:MI');
   v_minutes := extract(hour from v_now)::integer * 60 + extract(minute from v_now)::integer;
 
@@ -809,6 +814,16 @@ begin
     if not found then
       raise exception 'SHIFT_INVALID: Shift tidak tersedia untuk kantor ini.';
     end if;
+
+    v_effective_end_time := case
+      when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
+      else v_shift.end_time
+    end;
+    v_effective_shift_label := case
+      when v_is_weekend and v_shift.weekend_end_time is not null
+        then regexp_replace(v_shift.label, '–\d{2}\.\d{2}\)', '–' || to_char(v_effective_end_time, 'HH24.MI') || ')')
+      else v_shift.label
+    end;
 
     v_start_min := extract(hour from v_shift.start_time)::integer * 60
       + extract(minute from v_shift.start_time)::integer;
@@ -900,7 +915,7 @@ begin
       v_office_id,
       v_office.name,
       v_shift.shift_code,
-      v_shift.label,
+      v_effective_shift_label,
       'qr-absen',
       '',
       v_device_id,
@@ -990,8 +1005,12 @@ begin
       raise exception 'SHIFT_INVALID: Jadwal shift untuk data check-in ini tidak ditemukan.';
     end if;
 
-    v_end_min := extract(hour from v_shift.end_time)::integer * 60
-      + extract(minute from v_shift.end_time)::integer;
+    v_effective_end_time := case
+      when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
+      else v_shift.end_time
+    end;
+    v_end_min := extract(hour from v_effective_end_time)::integer * 60
+      + extract(minute from v_effective_end_time)::integer;
     v_unlock_min := greatest(0, v_end_min - 20);
 
     if v_minutes < v_unlock_min then
@@ -1595,27 +1614,28 @@ insert into public.offices (id, name) values
 on conflict (id) do update set name = excluded.name;
 
 -- Seed jadwal shift resmi per kantor
-insert into public.office_shifts (office_id, shift_code, label, start_time, end_time, sort_order) values
-  ('tanah-lot-1', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', 1),
-  ('tanah-lot-1', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', 3),
-  ('tanah-lot-1', 'pagi-sore', 'Pagi dan Sore (08.00–19.00)', '08:00', '19:00', 4),
-  ('tanah-lot-2', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', 3),
-  ('sanur', 'pagi', 'Pagi (07.00–15.00)', '07:00', '15:00', 1),
-  ('tanjung-benoa', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', 1),
-  ('tanjung-benoa', 'sore', 'Sore (15.00–23.00)', '15:00', '23:00', 3),
-  ('tanjung-benoa', 'pagi-sore', 'Pagi dan Sore (08.00–23.00)', '08:00', '23:00', 4),
-  ('ks-square', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', 1),
-  ('ks-square', 'sore', 'Sore (15.00–22.00)', '15:00', '22:00', 3),
-  ('ks-square', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', 4),
-  ('semat', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', 1),
-  ('semat', 'mid', 'Mid (10.00–18.00)', '10:00', '18:00', 2),
-  ('semat', 'sore', 'Sore (15.00–22.00)', '15:00', '22:00', 3),
-  ('semat', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', 4)
+insert into public.office_shifts (office_id, shift_code, label, start_time, end_time, weekend_end_time, sort_order) values
+  ('tanah-lot-1', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
+  ('tanah-lot-1', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', null, 3),
+  ('tanah-lot-1', 'pagi-sore', 'Pagi dan Sore (08.00–19.00)', '08:00', '19:00', null, 4),
+  ('tanah-lot-2', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', null, 3),
+  ('sanur', 'pagi', 'Pagi (07.00–15.00)', '07:00', '15:00', null, 1),
+  ('tanjung-benoa', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
+  ('tanjung-benoa', 'sore', 'Sore (15.00–23.00)', '15:00', '23:00', '22:00', 3),
+  ('tanjung-benoa', 'pagi-sore', 'Pagi dan Sore (08.00–23.00)', '08:00', '23:00', '22:00', 4),
+  ('ks-square', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
+  ('ks-square', 'sore', 'Sore (15.00–22.00)', '15:00', '22:00', null, 3),
+  ('ks-square', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', null, 4),
+  ('semat', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
+  ('semat', 'mid', 'Mid (10.00–18.00)', '10:00', '18:00', null, 2),
+  ('semat', 'sore', 'Sore (15.00–22.00)', '15:00', '22:00', null, 3),
+  ('semat', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', null, 4)
 on conflict (office_id, shift_code) do update
 set
   label = excluded.label,
   start_time = excluded.start_time,
   end_time = excluded.end_time,
+  weekend_end_time = excluded.weekend_end_time,
   sort_order = excluded.sort_order;
 
 -- Aktifkan Realtime untuk sinkronisasi otomatis lintas perangkat

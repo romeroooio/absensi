@@ -13,6 +13,7 @@ import {
   getCheckInAvailability,
   getCheckoutAvailability,
   resolveOfficeFromLocation,
+  isWitaWeekend,
 } from './shiftConfig.js';
 
 describe('shift window constants', () => {
@@ -182,10 +183,10 @@ describe('getCheckoutAvailability', () => {
     expect(result.reason).toBe('ready');
   });
 
-  it('handles the 23:00 Tanjung Benoa sore shift and stays open at 23:59 WITA', () => {
+  it('handles the weekday 23:00 Tanjung Benoa sore shift and stays open at 23:59 WITA', () => {
     const locked = getCheckoutAvailability(
       'sore',
-      new Date('2026-12-19T14:39:00Z'),
+      new Date('2026-12-18T14:39:00Z'),
       'tanjung-benoa',
       []
     );
@@ -194,7 +195,7 @@ describe('getCheckoutAvailability', () => {
 
     const open = getCheckoutAvailability(
       'sore',
-      new Date('2026-12-19T14:40:00Z'),
+      new Date('2026-12-18T14:40:00Z'),
       'tanjung-benoa',
       []
     );
@@ -202,7 +203,7 @@ describe('getCheckoutAvailability', () => {
 
     const late = getCheckoutAvailability(
       'sore',
-      new Date('2026-12-19T15:59:00Z'),
+      new Date('2026-12-18T15:59:00Z'),
       'tanjung-benoa',
       []
     );
@@ -221,6 +222,96 @@ describe('formatTimeHHMM', () => {
     expect(formatTimeHHMM(new Date('2026-12-19T00:05:00Z'))).toBe('08:05');
     expect(formatTimeHHMM(new Date('2026-12-19T16:05:00Z'))).toBe('00:05');
     expect(formatTimeHHMM(new Date('2026-12-19T15:59:00Z'))).toBe('23:59');
+  });
+});
+
+describe('tanjung-benoa weekday vs weekend end time', () => {
+  const fridayMorningWita = new Date('2026-12-18T02:00:00Z'); // Fri 10:00 WITA
+  const saturdayMorningWita = new Date('2026-12-19T02:00:00Z'); // Sat 10:00 WITA
+  const sundayMorningWita = new Date('2026-12-20T02:00:00Z'); // Sun 10:00 WITA
+
+  const dbShifts = [
+    {
+      officeId: 'tanjung-benoa',
+      shiftCode: 'pagi',
+      label: 'Pagi (08.00–16.00)',
+      startTime: '08:00:00',
+      endTime: '16:00:00',
+      weekendEndTime: null,
+    },
+    {
+      officeId: 'tanjung-benoa',
+      shiftCode: 'sore',
+      label: 'Sore (15.00–23.00)',
+      startTime: '15:00:00',
+      endTime: '23:00:00',
+      weekendEndTime: '22:00:00',
+    },
+    {
+      officeId: 'tanjung-benoa',
+      shiftCode: 'pagi-sore',
+      label: 'Pagi dan Sore (08.00–23.00)',
+      startTime: '08:00:00',
+      endTime: '23:00:00',
+      weekendEndTime: '22:00:00',
+    },
+  ];
+
+  it('detects WITA weekend days correctly', () => {
+    expect(isWitaWeekend(fridayMorningWita)).toBe(false);
+    expect(isWitaWeekend(saturdayMorningWita)).toBe(true);
+    expect(isWitaWeekend(sundayMorningWita)).toBe(true);
+  });
+
+  it('uses 23:00 end time on Mon-Fri and unlocks check-out at 22:40 WITA', () => {
+    const shifts = getShiftsForOffice('tanjung-benoa', dbShifts, fridayMorningWita);
+    expect(shifts.find((s) => s.code === 'sore')).toMatchObject({
+      label: 'Sore (15.00–23.00)',
+      checkoutTime: '23:00',
+    });
+    expect(shifts.find((s) => s.code === 'pagi-sore')).toMatchObject({
+      label: 'Pagi dan Sore (08.00–23.00)',
+      checkoutTime: '23:00',
+    });
+    expect(
+      getCheckoutAvailability('sore', new Date('2026-12-18T14:39:00Z'), 'tanjung-benoa', dbShifts)
+        .canCheckout
+    ).toBe(false);
+    expect(
+      getCheckoutAvailability('sore', new Date('2026-12-18T14:40:00Z'), 'tanjung-benoa', dbShifts)
+        .canCheckout
+    ).toBe(true);
+  });
+
+  it('uses 22:00 end time on Sat-Sun and unlocks check-out at 21:40 WITA', () => {
+    for (const dayDate of [saturdayMorningWita, sundayMorningWita]) {
+      const shifts = getShiftsForOffice('tanjung-benoa', dbShifts, dayDate);
+      expect(shifts.find((s) => s.code === 'sore')).toMatchObject({
+        label: 'Sore (15.00–22.00)',
+        checkoutTime: '22:00',
+      });
+      expect(shifts.find((s) => s.code === 'pagi-sore')).toMatchObject({
+        label: 'Pagi dan Sore (08.00–22.00)',
+        checkoutTime: '22:00',
+      });
+      expect(shifts.find((s) => s.code === 'pagi')).toMatchObject({
+        label: 'Pagi (08.00–16.00)',
+        checkoutTime: '16:00',
+      });
+    }
+
+    expect(
+      getCheckoutAvailability('sore', new Date('2026-12-19T13:39:00Z'), 'tanjung-benoa', dbShifts)
+        .canCheckout
+    ).toBe(false);
+    expect(
+      getCheckoutAvailability('sore', new Date('2026-12-19T13:40:00Z'), 'tanjung-benoa', dbShifts)
+        .canCheckout
+    ).toBe(true);
+    expect(
+      getCheckoutAvailability('pagi-sore', new Date('2026-12-20T13:40:00Z'), 'tanjung-benoa', dbShifts)
+        .canCheckout
+    ).toBe(true);
   });
 });
 
