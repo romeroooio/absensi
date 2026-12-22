@@ -29,6 +29,23 @@ describe('resolveManualOfficeId / resolveManualShiftId', () => {
     expect(resolveManualOfficeId({ offices })).toBe('sanur');
   });
 
+  it('mengabaikan kantor existing/karyawan yang sudah tidak ada di katalog aktif', () => {
+    expect(
+      resolveManualOfficeId({
+        offices,
+        existingRecord: { officeId: 'kantor-dihapus' },
+        employee: { officeId: 'kantor-lama' },
+      })
+    ).toBe('sanur');
+    expect(
+      resolveManualOfficeId({
+        offices,
+        existingRecord: { officeId: 'kantor-dihapus' },
+        employee: { officeId: 'tanjung-benoa' },
+      })
+    ).toBe('tanjung-benoa');
+  });
+
   it('keeps a valid existing shift and otherwise falls back to the first shift', () => {
     expect(
       resolveManualShiftId({ officeShifts, officeId: 'tanjung-benoa', existingRecord: { shiftId: 'sore' } })

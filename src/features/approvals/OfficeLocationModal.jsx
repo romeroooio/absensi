@@ -39,6 +39,8 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   const [copyState, setCopyState] = useState('');
   const copyTimeoutRef = useRef(null);
   const dirtyRef = useRef(false);
+  const savingRef = useRef(false);
+  const locatingRef = useRef(false);
 
   const isDirty =
     latitude.trim() !== savedSnapshot.latitude.trim() ||
@@ -102,7 +104,8 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   };
 
   const handleCaptureGps = async () => {
-    if (locating || saving) return;
+    if (locating || saving || locatingRef.current || savingRef.current) return;
+    locatingRef.current = true;
     setLocating(true);
     setErrorMsg('');
     setSavedMsg('');
@@ -122,12 +125,13 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
     } catch (err) {
       setErrorMsg(mapUserError(err, 'Gagal mengambil lokasi GPS perangkat.'));
     } finally {
+      locatingRef.current = false;
       setLocating(false);
     }
   };
 
   const handleSave = async () => {
-    if (saving || locating) return;
+    if (saving || locating || savingRef.current || locatingRef.current) return;
     setErrorMsg('');
     setSavedMsg('');
 
@@ -154,6 +158,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSaveOfficeLocation({
@@ -176,14 +181,16 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
     } catch (err) {
       setErrorMsg(mapUserError(err, 'Gagal menyimpan lokasi kantor.'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleClear = async () => {
-    if (saving || locating) return;
+    if (saving || locating || savingRef.current || locatingRef.current) return;
     setErrorMsg('');
     setSavedMsg('');
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSaveOfficeLocation({
@@ -207,6 +214,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
     } catch (err) {
       setErrorMsg(mapUserError(err, 'Gagal mereset lokasi kantor.'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

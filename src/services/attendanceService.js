@@ -3,7 +3,15 @@ export function parseIsoDate(dateStr) {
   const match = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!match) return new Date(NaN);
   const [, year, month, day] = match.map(Number);
-  return new Date(year, month - 1, day);
+  const dateObj = new Date(year, month - 1, day);
+  if (
+    dateObj.getFullYear() !== year ||
+    dateObj.getMonth() !== month - 1 ||
+    dateObj.getDate() !== day
+  ) {
+    return new Date(NaN);
+  }
+  return dateObj;
 }
 
 export function formatIsoDate(dateObj) {

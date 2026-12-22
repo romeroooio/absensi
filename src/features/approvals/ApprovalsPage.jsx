@@ -691,7 +691,7 @@ export default function ApprovalsPage({
             <input
               type="search"
               aria-label="Cari pengajuan"
-              placeholder="Cari nama karyawan atau jenis pengajuan..."
+              placeholder="Cari nama atau jenis pengajuan..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />

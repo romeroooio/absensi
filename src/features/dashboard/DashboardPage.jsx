@@ -21,6 +21,7 @@ export default function DashboardPage({
   employees,
   attendanceRecords,
   requests,
+  pendingCount = null,
   offices = [],
   officeShifts = [],
   hasDataError = false,
@@ -87,7 +88,9 @@ export default function DashboardPage({
     { present: 0, notYet: 0, onLeave: 0 }
   );
 
-  const pendingRequestsCount = requests.filter((r) => r.status === 'Menunggu').length;
+  const pendingRequestsCount = Number.isFinite(pendingCount)
+    ? pendingCount
+    : requests.filter((r) => r.status === 'Menunggu').length;
 
   return (
     <>
@@ -153,9 +156,9 @@ export default function DashboardPage({
 
         <article className="kpi-card">
           <div>
-            <div className="kpi-label">Menunggu Cuti/Izin</div>
+            <div className="kpi-label">Menunggu Persetujuan</div>
             <div className="kpi-value">{pendingRequestsCount}</div>
-            <div className="kpi-note">Perlu tinjauan HR</div>
+            <div className="kpi-note">Seluruh antrean persetujuan HR</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <EmployeesIcon />

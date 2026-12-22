@@ -20,7 +20,7 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
 | **Tanah Lot 1** | `tanah-lot-1` | Pagi (`08.00–16.00`), Sore (`11.00–19.00`), Pagi & Sore (`08.00–19.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-1 | [`qr-absen-tanah-lot-1.png`](./assets/qr/qr-absen-tanah-lot-1.png) |
 | **Tanah Lot 2** | `tanah-lot-2` | Sore (`11.00–19.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanah-lot-2 | [`qr-absen-tanah-lot-2.png`](./assets/qr/qr-absen-tanah-lot-2.png) |
 | **Sanur** | `sanur` | Pagi (`07.00–15.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=sanur | [`qr-absen-sanur.png`](./assets/qr/qr-absen-sanur.png) |
-| **Tanjung Benoa** | `tanjung-benoa` | Pagi (`08.00–16.00`), Sore (`15.00–23.00`), Pagi & Sore (`08.00–23.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=tanjung-benoa | [`qr-absen-tanjung-benoa.png`](./assets/qr/qr-absen-tanjung-benoa.png) |
+| **Tanjung Benoa** | `tanjung-benoa` | Pagi (`08.00–16.00`), Sore (`15.00–23.00` Sen–Jum / `15.00–22.00` Sab–Min), Pagi & Sore (`08.00–23.00` Sen–Jum / `08.00–22.00` Sab–Min) | https://absensi-psi-nine.vercel.app/absen?kantor=tanjung-benoa | [`qr-absen-tanjung-benoa.png`](./assets/qr/qr-absen-tanjung-benoa.png) |
 | **KS Square** | `ks-square` | Pagi (`08.00–16.00`), Sore (`15.00–22.00`), Pagi & Sore (`08.00–22.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=ks-square | [`qr-absen-ks-square.png`](./assets/qr/qr-absen-ks-square.png) |
 | **Semat** | `semat` | Pagi (`08.00–16.00`), Mid (`10.00–18.00`), Sore (`15.00–22.00`), Pagi & Sore (`08.00–22.00`) | https://absensi-psi-nine.vercel.app/absen?kantor=semat | [`qr-absen-semat.png`](./assets/qr/qr-absen-semat.png) |
 
@@ -92,9 +92,10 @@ Semua QR Code siap cetak tersedia dalam format PNG di folder [`assets/qr/`](./as
      17. `20261229_revoke_trigger_fn_execute.sql`
      18. `20261230_late_checkin_approval_and_off_status.sql`
      19. `20261231_tanjung_benoa_weekend_end_time.sql`
-     20. `20261232_late_checkin_rpc_hardening.sql` *(Migration A — jalankan SETELAH `20261231` terkonfirmasi terpasang di prod, SEBELUM merge frontend PR #9)*
-     21. `20261233_lockdown_late_checkin_direct_writes.sql` *(Migration B — jalankan HANYA SETELAH PR #9 di-merge & deploy Vercel READY)*
-   - **Urutan deploy zero-downtime:** (0) pastikan `20261231_tanjung_benoa_weekend_end_time.sql` sudah terpasang di Supabase Production, (1) jalankan Migration A, (2) merge PR #9 & pastikan deploy Vercel `READY`, (3) jalankan Migration B untuk mengunci direct write `late_checkin_requests`.
+     20. `20261232_late_checkin_rpc_hardening.sql` *(Migration A — jalankan SETELAH `20261231` terkonfirmasi terpasang di prod, SEBELUM merge frontend rilis)*
+     21. `20261233_lockdown_late_checkin_direct_writes.sql` *(Migration B — jalankan HANYA SETELAH frontend rilis di-merge & deploy Vercel READY)*
+     22. `20261234_harden_late_request_validation.sql` *(validasi jam selesai Izin Terlambat, validasi ulang approval, dan konflik cuti vs kehadiran)*
+   - **Urutan deploy zero-downtime:** (0) pastikan `20261231_tanjung_benoa_weekend_end_time.sql` sudah terpasang di Supabase Production, (1) jalankan Migration A, (2) merge frontend rilis & pastikan deploy Vercel `READY`, (3) jalankan Migration B untuk mengunci direct write `late_checkin_requests`, (4) jalankan `20261234` untuk penguatan validasi Izin Terlambat & konflik cuti.
    - Deploy Edge Functions [`create-employee-account`](./supabase/functions/create-employee-account/index.ts) dan [`change-own-password`](./supabase/functions/change-own-password/index.ts) dengan `verify_jwt: true` (dinyatakan di [`supabase/config.toml`](./supabase/config.toml)).
      - *(Opsional)* Set secret **`ALLOWED_ORIGINS`** (daftar origin dipisah koma) bila menggunakan domain kustom/preview baru; jika belum diset, kedua function otomatis memakai fallback allowlist produksi (`https://absensi-psi-nine.vercel.app`, URL preview Vercel proyek ini, serta `http://localhost` / `http://127.0.0.1`).
    - Tambahkan akun Manajer/HR dan profil awal mengikuti panduan di [`docs/SUPABASE_SETUP.md`](./docs/SUPABASE_SETUP.md) dan [`docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md`](./docs/PANDUAN_TAMBAH_AKUN_DAN_ROLE.md).

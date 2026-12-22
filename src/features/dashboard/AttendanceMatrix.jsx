@@ -640,7 +640,7 @@ export default function AttendanceMatrix({
     });
   }
 
-  function scrollToToday(daysList, targetIso) {
+  function scrollToToday(daysList, targetIso, smooth = true) {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
     const todayIdx = daysList.findIndex((day) => day.iso === targetIso);
@@ -650,6 +650,7 @@ export default function AttendanceMatrix({
     const stickyWidth = stickyCol ? stickyCol.offsetWidth : EMPLOYEE_COLUMN_WIDTH;
     const visibleDateWidth = Math.max(wrapper.clientWidth - stickyWidth, DAY_COLUMN_WIDTH);
     const todayColStart = todayIdx * DAY_COLUMN_WIDTH;
+    // Pusatkan hari ini di area tanggal yang terlihat (di kanan kolom karyawan sticky).
     const rawTargetLeft = todayColStart - (visibleDateWidth - DAY_COLUMN_WIDTH) / 2;
     const targetLeft = Math.round(rawTargetLeft / DAY_COLUMN_WIDTH) * DAY_COLUMN_WIDTH;
     const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
@@ -660,7 +661,7 @@ export default function AttendanceMatrix({
 
     wrapper.scrollTo({
       left: clampedLeft,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      behavior: smooth && !prefersReducedMotion ? 'smooth' : 'auto',
     });
   }
 
@@ -668,12 +669,15 @@ export default function AttendanceMatrix({
   useEffect(() => {
     const nextMobileIso = resolveMobileSelectedIso(days, todayIso);
     setSelectedMobileIso(nextMobileIso);
+    const hasToday = days.some((day) => day.iso === todayIso);
 
-    if (pendingScrollToTodayRef.current) {
+    if (pendingScrollToTodayRef.current || hasToday) {
       pendingScrollToTodayRef.current = false;
       const rafId = requestAnimationFrame(() => {
-        scrollToToday(days, todayIso);
-        scrollMobileStripToIso(nextMobileIso, true);
+        // Langsung posisikan tanpa animasi agar menu sel tidak tertutup event scroll
+        // dan HR melihat kolom Hari Ini sejak render pertama.
+        scrollToToday(days, todayIso, false);
+        scrollMobileStripToIso(nextMobileIso, false);
       });
       return () => cancelAnimationFrame(rafId);
     }
@@ -931,7 +935,7 @@ export default function AttendanceMatrix({
                     role="tab"
                     data-iso={day.iso}
                     aria-selected={isSelected}
-                    aria-label={formatFullDateId(day.iso)}
+                    title={formatFullDateId(day.iso)}
                     className={chipClass}
                     onClick={() => {
                       setSelectedMobileIso(day.iso);
@@ -940,6 +944,7 @@ export default function AttendanceMatrix({
                   >
                     <span className="matrix-mobile-chip-day">{day.weekdayShort}</span>
                     <span className="matrix-mobile-chip-num">{day.dayNum}</span>
+                    <span className="sr-only">, {formatFullDateId(day.iso)}</span>
                     <span
                       className={`matrix-mobile-chip-dot${hasStatus ? ' has-status' : ''}`}
                       aria-hidden="true"

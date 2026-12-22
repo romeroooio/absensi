@@ -12,6 +12,8 @@ const GENERIC_MESSAGE =
   'Terjadi kesalahan. Silakan coba lagi, dan bila berlanjut hubungi Manajer/HR.';
 
 const RPC_CODE_MESSAGES = {
+  // GEOFENCE_NOT_CONFIGURED sengaja tidak dipetakan: hanya ada di migrasi 20261217
+  // yang sudah digantikan oleh kebijakan fail-open sementara (20261222).
   GPS_ACCURACY_TOO_LOW:
     'Akurasi GPS terlalu rendah. Berpindah ke area yang lebih terbuka atau dekat jendela, lalu tekan "Perbarui Lokasi".',
   GPS_INVALID:
@@ -44,6 +46,12 @@ const RPC_CODE_MESSAGES = {
   DECISION_INVALID: 'Keputusan tidak valid. Muat ulang halaman lalu coba lagi.',
   LATE_REQUEST_NOT_ALLOWED:
     'Jendela check-in QR masih terbuka. Silakan lakukan check-in QR terlebih dahulu; Izin Terlambat hanya dapat diajukan setelah batas waktu check-in berakhir.',
+  LATE_REQUEST_EXPIRED:
+    'Jam selesai shift sudah lewat, sehingga Izin Terlambat tidak dapat diajukan. Hubungi Manajer/HR untuk pencatatan manual.',
+  LATE_REQUEST_INVALID:
+    'Data pengajuan izin terlambat tidak valid atau berada di luar jam shift. Hubungi Manajer/HR bila perlu bantuan.',
+  ATTENDANCE_CONFLICT:
+    'Sudah ada catatan kehadiran atau pengajuan izin terlambat aktif pada tanggal tersebut. Selesaikan catatan tersebut terlebih dahulu sebelum menyetujui cuti/izin.',
   ATTENDANCE_DATE_FUTURE:
     'Pengajuan izin terlambat untuk tanggal yang akan datang tidak dapat disetujui. Pilih Ditolak untuk membersihkan pengajuan ini.',
   REASON_INVALID:

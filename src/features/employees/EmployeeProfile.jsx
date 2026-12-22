@@ -348,7 +348,7 @@ export default function EmployeeProfile({
           )}
         </aside>
 
-        <section className="panel" aria-label="Ringkasan dan kalender absensi per periode">
+        <section className="panel profile-calendar-panel" aria-label="Ringkasan dan kalender absensi per periode">
           <div className="profile-summary-stats">
             <div className="mini-stat">
               <span>Hari Hadir ({periodCfg.shortLabel})</span>

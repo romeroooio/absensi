@@ -57,7 +57,7 @@ const ApprovalsPage = lazy(() => import('../features/approvals/ApprovalsPage.jsx
 function toMappedError(err, fallbackMessage) {
   const mapped = new Error(mapUserError(err, fallbackMessage));
   const code =
-    err?.code || String(err?.message || '').match(/^([A-Z][A-Z0-9_]+):/)?.[1] || '';
+    String(err?.message || '').match(/^([A-Z][A-Z0-9_]+):/)?.[1] || err?.code || '';
   if (code) mapped.code = code;
   return mapped;
 }
@@ -1423,6 +1423,7 @@ export default function App() {
                     employees={employees}
                     attendanceRecords={attendanceRecords}
                     requests={requests}
+                    pendingCount={pendingCount}
                     offices={offices}
                     officeShifts={officeShifts}
                     hasDataError={Boolean(dataError)}
@@ -1438,6 +1439,7 @@ export default function App() {
                   <EmployeePage
                     employees={employees}
                     offices={offices}
+                    officeShifts={officeShifts}
                     attendanceRecords={attendanceRecords}
                     requests={requests}
                     onSaveEmployee={handleSaveEmployee}

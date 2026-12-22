@@ -13,6 +13,32 @@ const WEEKDAY_OPTIONS = [
   { value: 0, label: 'Min' },
 ];
 
+export function validateLeaveQuotaFields({ leaveQuota, usedLeave }) {
+  const nextErrors = {};
+  const parsedQuota = Number(leaveQuota);
+  if (
+    leaveQuota === '' ||
+    Number.isNaN(parsedQuota) ||
+    !Number.isInteger(parsedQuota) ||
+    parsedQuota < 0
+  ) {
+    nextErrors.leaveQuota = 'Jatah cuti harus berupa bilangan bulat 0 atau lebih.';
+  }
+
+  const parsedUsed = Number(usedLeave);
+  if (
+    usedLeave === '' ||
+    Number.isNaN(parsedUsed) ||
+    !Number.isInteger(parsedUsed) ||
+    parsedUsed < 0
+  ) {
+    nextErrors.usedLeave = 'Cuti terpakai harus berupa bilangan bulat 0 atau lebih.';
+  } else if (!nextErrors.leaveQuota && parsedUsed > parsedQuota) {
+    nextErrors.usedLeave = 'Cuti terpakai tidak boleh melebihi jatah cuti.';
+  }
+  return nextErrors;
+}
+
 export default function EmployeeFormModal({
   isOpen,
   onClose,
@@ -82,15 +108,7 @@ export default function EmployeeFormModal({
       nextErrors.email = 'Format email tidak valid.';
     }
 
-    const parsedQuota = Number(leaveQuota);
-    if (leaveQuota === '' || Number.isNaN(parsedQuota) || parsedQuota < 0) {
-      nextErrors.leaveQuota = 'Jatah cuti harus berupa angka 0 atau lebih.';
-    }
-
-    const parsedUsed = Number(usedLeave);
-    if (usedLeave === '' || Number.isNaN(parsedUsed) || parsedUsed < 0) {
-      nextErrors.usedLeave = 'Cuti terpakai harus berupa angka 0 atau lebih.';
-    }
+    Object.assign(nextErrors, validateLeaveQuotaFields({ leaveQuota, usedLeave }));
 
     if (!isEditing && createAccount) {
       if (
@@ -181,9 +199,9 @@ export default function EmployeeFormModal({
           ? 'Perbarui data profil, jadwal kerja, dan kuota cuti karyawan.'
           : 'Masukkan data karyawan baru. Sisa cuti awal bernilai 0 hingga kuota diisi.'
       }
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <button type="button" className="btn" onClick={onClose} disabled={isSubmitting}>
+          <button type="button" className="btn" onClick={requestClose} disabled={isSubmitting}>
             Batal
           </button>
           <button
@@ -199,7 +217,7 @@ export default function EmployeeFormModal({
                 : 'Simpan Karyawan'}
           </button>
         </>
-      }
+      )}
     >
       <form id="employee-form" onSubmit={handleSubmit} noValidate>
         <div className="form-field">

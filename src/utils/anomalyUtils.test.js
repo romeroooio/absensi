@@ -38,7 +38,7 @@ describe('getAnomalyInfo', () => {
   it('maps identical-coords flag to a medium-severity fake-GPS explanation', () => {
     const info = getAnomalyInfo('IDENTICAL_COORDS');
     expect(info.severity).toBe('medium');
-    expect(info.label).toContain('Fake GPS');
+    expect(info.label).toContain('Koordinat Check-in');
     expect(info.label).not.toContain('IDENTICAL_COORDS');
   });
 

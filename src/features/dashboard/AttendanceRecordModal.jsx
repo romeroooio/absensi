@@ -11,7 +11,10 @@ export function isWorkingPresenceStatus(status) {
 }
 
 export function resolveManualOfficeId({ offices = [], existingRecord = null, employee = null } = {}) {
-  return existingRecord?.officeId || employee?.officeId || offices[0]?.id || OFFICE_LIST[0]?.id || '';
+  const sourceOffices = offices.length > 0 ? offices : OFFICE_LIST;
+  const validOfficeIds = sourceOffices.map((office) => office?.id).filter(Boolean);
+  const candidates = [existingRecord?.officeId, employee?.officeId, offices[0]?.id];
+  return candidates.find((id) => id && validOfficeIds.includes(id)) || validOfficeIds[0] || '';
 }
 
 export function resolveManualShiftId({ officeShifts = [], officeId = '', existingRecord = null } = {}) {
@@ -74,6 +77,10 @@ function getCurrentTimeHHMM() {
   return `${h}:${m}`;
 }
 
+function getDefaultManualTime(dateIso) {
+  return dateIso === getTodayIso() ? getCurrentTimeHHMM() : '08:00';
+}
+
 export default function AttendanceRecordModal({
   isOpen,
   onClose,
@@ -98,22 +105,46 @@ export default function AttendanceRecordModal({
     existingRecord: initialExistingRecord,
     employee: initialEmployee,
   });
+  const initialShiftId = resolveManualShiftId({
+    officeShifts,
+    officeId: initialOfficeId,
+    existingRecord: initialExistingRecord,
+  });
+  const initialCheckOutTime = initialExistingRecord?.checkOutTime || '';
+  const initialTime =
+    initialExistingRecord?.checkInTime ||
+    initialExistingRecord?.time ||
+    getDefaultManualTime(initialDate);
+  const initialStatus =
+    initialExistingRecord?.status && STATUS_OPTIONS.includes(initialExistingRecord.status)
+      ? initialExistingRecord.status
+      : defaultStatus;
+  const initialNote = initialExistingRecord?.note || '';
 
   const [employeeId, setEmployeeId] = useState(initialEmployeeId);
   const [date, setDate] = useState(initialDate);
-  const [time, setTime] = useState(getCurrentTimeHHMM());
-  const [status, setStatus] = useState(defaultStatus);
+  const [time, setTime] = useState(initialTime);
+  const [status, setStatus] = useState(initialStatus);
   const [officeId, setOfficeId] = useState(initialOfficeId);
-  const [shiftId, setShiftId] = useState(() =>
-    resolveManualShiftId({ officeShifts, officeId: initialOfficeId, existingRecord: initialExistingRecord })
-  );
-  const [checkOutTime, setCheckOutTime] = useState(initialExistingRecord?.checkOutTime || '');
-  const [note, setNote] = useState('');
+  const [shiftId, setShiftId] = useState(initialShiftId);
+  const [checkOutTime, setCheckOutTime] = useState(initialCheckOutTime);
+  const [note, setNote] = useState(initialNote);
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const baselineRef = useRef({
+    employeeId: initialEmployeeId,
+    date: initialDate,
+    time: initialTime,
+    status: initialStatus,
+    officeId: initialOfficeId,
+    shiftId: initialShiftId,
+    checkOutTime: initialCheckOutTime,
+    note: initialNote.trim(),
+    confirmOverwrite: false,
+  });
 
   const requiresTime = status === 'Hadir' || status === 'Terlambat';
 
@@ -146,23 +177,48 @@ export default function AttendanceRecordModal({
       ) || null;
     const emp = employees.find((item) => item.id === nextEmployeeId) || null;
     const resolvedOfficeId = resolveManualOfficeId({ offices, existingRecord: rec, employee: emp });
+    const nextShiftId = resolveManualShiftId({
+      officeShifts,
+      officeId: resolvedOfficeId,
+      existingRecord: rec,
+    });
+    const nextCheckOutTime = rec?.checkOutTime || '';
+    const nextTime = rec?.checkInTime || rec?.time || getDefaultManualTime(nextDate);
+    const nextStatus =
+      rec?.status && STATUS_OPTIONS.includes(rec.status) ? rec.status : defaultStatus;
+    const nextNote = rec?.note || '';
     setOfficeId(resolvedOfficeId);
-    setShiftId(resolveManualShiftId({ officeShifts, officeId: resolvedOfficeId, existingRecord: rec }));
-    setCheckOutTime(rec?.checkOutTime || '');
+    setShiftId(nextShiftId);
+    setCheckOutTime(nextCheckOutTime);
+    setTime(nextTime);
+    setStatus(nextStatus);
+    setNote(nextNote);
+    setConfirmOverwrite(false);
+    setSubmitError('');
+    setErrors({});
+    baselineRef.current = {
+      employeeId: nextEmployeeId,
+      date: nextDate,
+      time: nextTime,
+      status: nextStatus,
+      officeId: resolvedOfficeId,
+      shiftId: nextShiftId,
+      checkOutTime: nextCheckOutTime,
+      note: nextNote.trim(),
+      confirmOverwrite: false,
+    };
   };
 
   const handleEmployeeChange = (event) => {
     const value = event.target.value;
     setEmployeeId(value);
     applyManualDefaults(value, date);
-    setErrors((prev) => ({ ...prev, employeeId: undefined, officeId: undefined, shiftId: undefined }));
   };
 
   const handleDateChange = (event) => {
     const value = event.target.value;
     setDate(value);
     applyManualDefaults(employeeId, value);
-    setErrors((prev) => ({ ...prev, date: undefined, officeId: undefined, shiftId: undefined }));
   };
 
   const handleOfficeChange = (event) => {
@@ -237,12 +293,18 @@ export default function AttendanceRecordModal({
     }
   };
 
+  const baseline = baselineRef.current;
   const hasUnsavedChanges =
     !isSubmitting &&
-    (note.trim() !== '' ||
-      confirmOverwrite ||
-      status !== 'Hadir' ||
-      checkOutTime !== (existingRecord?.checkOutTime || ''));
+    (employeeId !== baseline.employeeId ||
+      date !== baseline.date ||
+      time !== baseline.time ||
+      status !== baseline.status ||
+      officeId !== baseline.officeId ||
+      shiftId !== baseline.shiftId ||
+      checkOutTime !== baseline.checkOutTime ||
+      note.trim() !== baseline.note ||
+      confirmOverwrite !== baseline.confirmOverwrite);
 
   return (
     <Modal
@@ -251,9 +313,9 @@ export default function AttendanceRecordModal({
       hasUnsavedChanges={hasUnsavedChanges}
       title="Catat Absensi"
       subtitle="Pilih karyawan, tanggal, waktu, dan status absensi untuk disimpan."
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <button type="button" className="btn" onClick={onClose} disabled={isSubmitting}>
+          <button type="button" className="btn" onClick={requestClose} disabled={isSubmitting}>
             Batal
           </button>
           <button
@@ -269,7 +331,7 @@ export default function AttendanceRecordModal({
             {isSubmitting ? 'Menyimpan...' : 'Simpan Absensi'}
           </button>
         </>
-      }
+      )}
     >
       <form id="attendance-record-form" onSubmit={handleSubmit} noValidate>
         {employees.length === 0 ? (

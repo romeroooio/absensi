@@ -1133,6 +1133,22 @@ begin
     ) then
       raise exception 'LEAVE_OVERLAP: Tanggal pengajuan ini tumpang tindih dengan cuti/izin lain yang sudah disetujui untuk karyawan yang sama.';
     end if;
+
+    if exists (
+      select 1
+      from public.attendance_records as ar
+      where ar.employee_id = v_request.employee_id
+        and ar.attendance_date between v_request.start_date and v_request.end_date
+        and ar.check_in_time is not null
+    ) or exists (
+      select 1
+      from public.late_checkin_requests as lr
+      where lr.employee_id = v_request.employee_id
+        and lr.status = 'Menunggu'
+        and lr.attendance_date between v_request.start_date and v_request.end_date
+    ) then
+      raise exception 'ATTENDANCE_CONFLICT: Sudah ada catatan kehadiran atau pengajuan izin terlambat aktif pada rentang tanggal pengajuan. Selesaikan catatan tersebut terlebih dahulu.';
+    end if;
   end if;
 
   if v_decision = 'Disetujui' and v_request.type = 'Cuti' then
@@ -1538,6 +1554,13 @@ declare
   v_emp_name text;
   v_today date;
   v_leave_type text;
+  v_office public.offices%rowtype;
+  v_shift public.office_shifts%rowtype;
+  v_requested_min integer;
+  v_start_min integer;
+  v_close_min integer;
+  v_end_min integer;
+  v_effective_end time;
 begin
   if not private.is_manager() then
     raise exception 'FORBIDDEN: Hanya Manajer/HR yang dapat memutuskan pengajuan izin terlambat.';
@@ -1586,6 +1609,46 @@ begin
     v_today := (now() at time zone 'Asia/Makassar')::date;
     if v_request.attendance_date > v_today then
       raise exception 'ATTENDANCE_DATE_FUTURE: Pengajuan izin terlambat untuk tanggal yang akan datang tidak dapat disetujui.';
+    end if;
+
+    select * into v_office
+    from public.offices
+    where id = v_request.office_id;
+
+    if not found then
+      raise exception 'OFFICE_INVALID: Kantor pada pengajuan izin terlambat tidak ditemukan.';
+    end if;
+
+    select * into v_shift
+    from public.office_shifts
+    where office_id = v_request.office_id
+      and shift_code = v_request.shift_code;
+
+    if not found then
+      raise exception 'SHIFT_INVALID: Shift pada pengajuan izin terlambat tidak valid untuk kantor tersebut.';
+    end if;
+
+    if v_request.requested_time is null
+       or v_request.requested_time !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$' then
+      raise exception 'LATE_REQUEST_INVALID: Format jam pengajuan izin terlambat tidak valid.';
+    end if;
+
+    v_start_min := extract(hour from v_shift.start_time)::integer * 60
+      + extract(minute from v_shift.start_time)::integer;
+    v_close_min := least(1439, v_start_min + 30);
+    v_effective_end := case
+      when extract(isodow from v_request.attendance_date) in (6, 7) and v_shift.weekend_end_time is not null
+        then v_shift.weekend_end_time
+      else v_shift.end_time
+    end;
+    v_end_min := extract(hour from v_effective_end)::integer * 60
+      + extract(minute from v_effective_end)::integer;
+    v_requested_min := split_part(v_request.requested_time, ':', 1)::integer * 60
+      + split_part(v_request.requested_time, ':', 2)::integer;
+
+    if v_requested_min <= v_close_min or v_requested_min > v_end_min then
+      raise exception 'LATE_REQUEST_INVALID: Jam pengajuan (%) berada di luar rentang izin terlambat shift %.',
+        v_request.requested_time, v_shift.label;
     end if;
 
     v_emp_name := coalesce(nullif(btrim(coalesce(v_employee.name, '')), ''), v_request.employee_name);
@@ -1646,9 +1709,9 @@ begin
       v_request.requested_time,
       null,
       v_request.office_id,
-      v_request.office_name,
+      v_office.name,
       v_request.shift_code,
-      v_request.shift_label,
+      v_shift.label,
       'manual',
       'Izin terlambat disetujui HR: ' || left(btrim(coalesce(v_request.reason, '')), 180)
     )
@@ -1719,6 +1782,9 @@ declare
   v_close_min integer;
   v_open_time text;
   v_close_time text;
+  v_end_time text;
+  v_end_min integer;
+  v_effective_end time;
   v_leave_type text;
 begin
   v_emp_id := private.current_employee_id();
@@ -1801,6 +1867,14 @@ begin
   v_close_min := least(1439, v_start_min + 30);
   v_open_time := to_char(make_time(v_open_min / 60, v_open_min % 60, 0), 'HH24:MI');
   v_close_time := to_char(make_time(v_close_min / 60, v_close_min % 60, 0), 'HH24:MI');
+  v_effective_end := case
+    when extract(isodow from v_today) in (6, 7) and v_shift.weekend_end_time is not null
+      then v_shift.weekend_end_time
+    else v_shift.end_time
+  end;
+  v_end_min := extract(hour from v_effective_end)::integer * 60
+    + extract(minute from v_effective_end)::integer;
+  v_end_time := to_char(v_effective_end, 'HH24:MI');
 
   if v_minutes < v_open_min then
     raise exception 'CHECKIN_NOT_OPEN: Waktu check-in shift ini belum dibuka (dibuka pukul %). Izin terlambat dapat diajukan setelah jendela check-in berakhir.',
@@ -1810,6 +1884,11 @@ begin
   if v_minutes <= v_close_min then
     raise exception 'LATE_REQUEST_NOT_ALLOWED: Jendela check-in QR masih terbuka hingga pukul %. Silakan lakukan check-in QR terlebih dahulu.',
       v_close_time;
+  end if;
+
+  if v_minutes > v_end_min then
+    raise exception 'LATE_REQUEST_EXPIRED: Jam selesai shift telah lewat (pukul %). Izin terlambat tidak dapat diajukan; hubungi Manajer/HR.',
+      v_end_time;
   end if;
 
   select * into v_existing_att

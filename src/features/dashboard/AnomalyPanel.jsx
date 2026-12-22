@@ -5,8 +5,8 @@ import { formatMeters, summarizeAnomalies } from '../../utils/anomalyUtils.js';
 
 const FILTERS = [
   { code: 'all', label: 'Semua' },
-  { code: 'SHARED_DEVICE_SAME_DAY', label: 'Titip Absen / Perangkat Sama' },
-  { code: 'IDENTICAL_COORDS', label: 'Indikasi Fake GPS' },
+  { code: 'SHARED_DEVICE_SAME_DAY', label: 'Perangkat Sama · >1 Karyawan' },
+  { code: 'IDENTICAL_COORDS', label: 'Koordinat Check-in/out Identik' },
   { code: 'NO_GPS_VERIFICATION', label: 'Tanpa GPS' },
   { code: 'MISSING_CHECKOUT', label: 'Lupa Check-out' },
 ];
