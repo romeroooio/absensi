@@ -36,12 +36,18 @@ const RPC_CODE_MESSAGES = {
   NON_ATTENDANCE_RECORD_EXISTS:
     'Absensi hari ini sudah dicatat HR sebagai izin/sakit/cuti/OFF/tidak hadir, sehingga tidak dapat diubah lewat QR. Hubungi Manajer/HR bila ini keliru.',
   LEAVE_OVERLAP:
-    'Tanggal pengajuan cuti/izin ini tumpang tindih dengan pengajuan lain yang masih aktif untuk karyawan yang sama.',
+    'Tanggal ini tumpang tindih dengan pengajuan cuti/izin yang masih aktif atau sudah disetujui. Absensi tidak dapat dilakukan; hubungi Manajer/HR bila perlu perubahan.',
   LEAVE_QUOTA_INSUFFICIENT:
     'Kuota cuti tidak mencukupi untuk pengajuan ini. Hubungi Manajer/HR untuk penyesuaian.',
   REQUEST_ALREADY_DECIDED: 'Pengajuan ini sudah diputuskan sebelumnya.',
   REQUEST_NOT_FOUND: 'Pengajuan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
   DECISION_INVALID: 'Keputusan tidak valid. Muat ulang halaman lalu coba lagi.',
+  LATE_REQUEST_NOT_ALLOWED:
+    'Jendela check-in QR masih terbuka. Silakan lakukan check-in QR terlebih dahulu; Izin Terlambat hanya dapat diajukan setelah batas waktu check-in berakhir.',
+  ATTENDANCE_DATE_FUTURE:
+    'Pengajuan izin terlambat untuk tanggal yang akan datang tidak dapat disetujui. Pilih Ditolak untuk membersihkan pengajuan ini.',
+  REASON_INVALID:
+    'Alasan keterlambatan harus diisi minimal 5 karakter dan maksimal 500 karakter.',
   EMPLOYEE_NOT_FOUND:
     'Data karyawan untuk akun ini tidak ditemukan. Hubungi Manajer/HR untuk memeriksa profil Anda.',
   FORBIDDEN: 'Anda tidak memiliki akses untuk tindakan ini.',

@@ -69,7 +69,8 @@ function isMissingLateSchemaError(err) {
     code === 'PGRST202' ||
     code === 'PGRST205' ||
     msg.includes('late_checkin_requests') ||
-    msg.includes('decide_late_checkin_request')
+    msg.includes('decide_late_checkin_request') ||
+    msg.includes('submit_late_checkin_request')
   );
 }
 
@@ -1134,56 +1135,39 @@ export async function fetchLateCheckinRequests({ employeeId, attendanceDate } = 
 
 export async function createLateCheckinRequestInDb(payload) {
   const client = assertClient();
-  const { data: existingPending, error: checkError } = await client
-    .from('late_checkin_requests')
-    .select(LATE_REQUEST_COLUMNS)
-    .eq('employee_id', payload.employeeId)
-    .eq('attendance_date', payload.attendanceDate)
-    .eq('status', 'Menunggu')
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  const officeId = String(payload?.officeId || '').trim();
+  const shiftCode = String(payload?.shiftCode || '').trim();
+  const reason = String(payload?.reason || '').trim();
 
-  if (checkError) {
-    if (isMissingLateSchemaError(checkError)) {
-      throw new Error('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
-    }
-    throw checkError;
+  if (!officeId || !shiftCode) {
+    throwUserFacingError('Data izin terlambat belum lengkap. Muat ulang halaman lalu coba lagi.');
+  }
+  if (reason.length < 5) {
+    throwUserFacingError('Masukkan alasan keterlambatan minimal 5 karakter.');
+  }
+  if (reason.length > 500) {
+    throwUserFacingError('Alasan keterlambatan maksimal 500 karakter.');
   }
 
-  if (existingPending) {
-    return mapLateCheckinRequestFromDb(existingPending);
-  }
-
-  const row = {
-    user_id: payload.userId,
-    employee_id: payload.employeeId,
-    employee_name: payload.employeeName,
-    division: payload.division || 'Umum',
-    attendance_date: payload.attendanceDate,
-    office_id: payload.officeId,
-    office_name: payload.officeName || '',
-    shift_code: payload.shiftCode,
-    shift_label: payload.shiftLabel || '',
-    requested_time: payload.requestedTime,
-    reason: payload.reason,
-    status: 'Menunggu',
-  };
-
-  const { data, error } = await client
-    .from('late_checkin_requests')
-    .insert(row)
-    .select(LATE_REQUEST_COLUMNS)
-    .single();
+  // Server-authoritative: RPC submit_late_checkin_request menurunkan tanggal, kantor,
+  // shift, label, dan requested_time (WITA) dari DB; client hanya memilih shift + alasan.
+  const { data, error } = await client.rpc('submit_late_checkin_request', {
+    p_office_id: officeId,
+    p_shift_code: shiftCode,
+    p_reason: reason,
+  });
 
   if (error) {
+    const parsed = parseRpcAppError(error);
+    if (parsed) throw createMappedRpcError(parsed);
     if (isMissingLateSchemaError(error)) {
-      throw new Error('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
+      throwUserFacingError('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
     }
-    throw mapDuplicatePendingError(
-      error,
-      'Sudah ada pengajuan izin terlambat yang masih Menunggu untuk hari ini. Tunggu keputusan Manajer/HR terlebih dahulu.'
-    );
+    throw error;
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Respons izin terlambat dari server tidak valid.');
   }
 
   return mapLateCheckinRequestFromDb(data);
