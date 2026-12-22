@@ -42,7 +42,7 @@ Rincian lengkap ada di bagian per severity di bawah. ID temuan dipakai di lapora
 - **Lokasi:** `supabase/migrations/20261230_late_checkin_approval_and_off_status.sql:146-196` (mirror `supabase/schema.sql:1515-1565`).
 - **Bukti kode:** approval hanya menolak bila `v_existing.check_in_time is not null`, lalu menjalankan `insert ... on conflict (employee_id, attendance_date) do update set status = 'Terlambat', check_in_time = excluded.check_in_time, ..., source = 'manual'`. Catatan manual non-kehadiran memiliki `check_in_time = null`, sehingga lolos guard dan tertimpa. RPC juga tidak mengunci baris `employees`, berbeda dari `submit_qr_attendance` yang mengunci `employees ... for update`.
 - **Reproduksi:** HR mencatat `Cuti`/`OFF` manual untuk hari ini (lewat matriks/modal; `check_in_time` null). Karyawan mengajukan Izin Terlambat; HR menyetujui. Baris `Cuti`/`OFF` berubah menjadi `Terlambat`, catatan dan status sebelumnya hilang. Race antara approval dan check-in/check-out QR pada tanggal sama juga bisa saling menimpa.
-- **Rencana:** tambahkan guard di UI approval (blokir persetujuan bila sudah ada catatan non-kehadiran/check-in) dan tulis perbaikan RPC di `docs/DRAFT_SQL_RECOMMENDATIONS.sql` (tolak approval bila ada record manual/non-kehadiran atau cuti disetujui; kunci baris karyawan).
+- **Rencana:** guard di UI approval (blokir persetujuan bila sudah ada catatan non-kehadiran/check-in atau pengajuan cuti/izin aktif) sudah diterapkan; perbaikan RPC/RLS di server dicatat untuk ditindaklanjuti sebagai migrasi terpisah di luar PR frontend ini.
 
 ### H-2 — `late_checkin_requests` mempercayai tanggal, kantor, shift, waktu, dan label dari client
 - **Lokasi:** `supabase/migrations/20261230_late_checkin_approval_and_off_status.sql:27-45` (tabel), `:67-78` (policy insert), `:156-196` (approval copy ke `attendance_records`), `:534-545` (lookup shift check-out). Mirror: `supabase/schema.sql:1404-1455`, `:1525-1565`.
@@ -368,5 +368,5 @@ Rincian lengkap ada di bagian per severity di bawah. ID temuan dipakai di lapora
 
 ## Catatan Penanganan
 - Perbaikan kode akan dikerjakan di Fase 3 dengan commit atomik terpisah (functional hardening, UI karyawan, UI HR, docs).
-- Rekomendasi perubahan database/RLS tidak dijalankan ke production dan tidak mengubah file migrasi lama; seluruhnya ditulis di `docs/DRAFT_SQL_RECOMMENDATIONS.sql`.
+- Rekomendasi perubahan database/RLS tidak dijalankan ke production dan tidak mengubah file migrasi lama; PR frontend ini tidak menyertakan perubahan `supabase/`. Temuan server-side yang tersisa perlu ditangani lewat migrasi baru setelah review terpisah.
 - Temuan yang memerlukan keputusan bisnis (M-7 cuti vs check-in QR, M-12 check-out setelah tengah malam) tidak diubah perilakunya tanpa persetujuan pemilik dan dicantumkan di runbook go-live.

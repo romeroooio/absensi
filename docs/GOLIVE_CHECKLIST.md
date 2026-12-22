@@ -10,7 +10,6 @@ Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi set
 - [ ] `npm install` bersih di mesin/CI, lalu `npm run lint`, `npm run test`, `npm run build` lulus tanpa error.
 - [ ] `.env.local` dan kredensial tidak ikut ter-stage (`git status --short`).
 - [ ] Pastikan tidak ada perubahan pada file migrasi lama di `supabase/migrations/`.
-- [ ] Baca `docs/DRAFT_SQL_RECOMMENDATIONS.sql`. Draft tersebut **tidak** dijalankan oleh aplikasi; putuskan bersama pemilik repo apakah akan diuji di staging dan dijadikan migrasi baru setelah go-live.
 
 ## 2. Vercel & Environment
 
@@ -54,7 +53,7 @@ Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi set
   - [ ] Tambah karyawan + akun login berhasil (email unik).
   - [ ] Karyawan mengajukan izin ganti password; setelah disetujui HR, karyawan berhasil mengganti password dan dapat login dengan password baru.
   - [ ] Karyawan biasa tidak dapat memanggil `create-employee-account` (403).
-- [ ] Opsional pasca go-live: uji `docs/DRAFT_SQL_RECOMMENDATIONS.sql` di staging (guard approval izin terlambat, RPC pengajuan server-authoritative, penutupan tulis langsung, constraint format). Jangan jalankan di production sebelum lulus staging dan review pemilik repo.
+- [ ] Temuan audit database/RLS yang belum ditangani di kode aplikasi sudah dicatat di `docs/PRELAUNCH_AUDIT.md` untuk ditinjau terpisah sebelum migrasi baru dibuat (tidak ada perubahan `supabase/` di PR frontend ini).
 
 ## 4. UAT Wajib di Android & iPhone Asli
 
@@ -164,4 +163,4 @@ Gunakan minimal satu HP Android (Chrome) dan satu iPhone (Safari), lalu ulangi s
 - [ ] Satu pengajuan cuti/izin dan satu izin terlambat diuji dari akun uji, lalu ditolak/disetujui dan hasilnya sesuai.
 - [ ] Ekspor `.xls` production berhasil dibuka.
 - [ ] Log Vercel tidak menunjukkan error runtime berulang; log Edge Functions bersih.
-- [ ] Simpan salinan `docs/PRELAUNCH_AUDIT.md`, `docs/GOLIVE_CHECKLIST.md`, dan `OVERNIGHT_REPORT.md` di arsip rilis.
+- [ ] Simpan salinan `docs/PRELAUNCH_AUDIT.md` dan `docs/GOLIVE_CHECKLIST.md` di arsip rilis.
