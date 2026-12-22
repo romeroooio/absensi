@@ -49,12 +49,12 @@ Kerjakan bertahap setelah trial berjalan / sebelum data menumpuk besar:
 
 ### 2 Mingguan (Jadwal Utama: 1x Setiap 2 Minggu)
 - Jalankan audit penuh menggunakan **Prompt Pemeliharaan Rutin** pada bagian `## 4` di bawah (mulai setelah masa trial tanggal 27, lalu rutin 1x setiap 2 minggu).
-- Buka halaman **Supabase Usage** (`https://supabase.com/dashboard/org/fgsuzuspeielroqgpvqm/usage`) dan ambil screenshot bila ingin dibacakan sekalian dengan metrik Egress bulanan.
+- Buka halaman **Supabase Usage** (`https://supabase.com/dashboard/org/<ORG_SLUG>/usage`) dan ambil screenshot bila ingin dibacakan sekalian dengan metrik Egress bulanan.
 - Evaluasi kendala lapangan dari cabang (akurasi GPS / izin perangkat) dan tindak lanjuti segera jika ada karyawan resign agar akun loginnya ikut dirapikan.
 
 ### Bulanan (1x di Akhir Bulan)
 - **Backup laporan:** HR ekspor rekap `.xls` bulanan dan simpan di Google Drive/penyimpanan kantor.
-- **Cek Supabase Usage** (`https://supabase.com/dashboard/org/fgsuzuspeielroqgpvqm/usage`):
+- **Cek Supabase Usage** (`https://supabase.com/dashboard/org/<ORG_SLUG>/usage`):
   - Database Size (< 500 MB)
   - Egress (< 5 GB / bulan)
   - MAU (< 50.000 / bulan)
