@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CalendarIcon,
   CheckCircleIcon,
@@ -18,6 +18,7 @@ import {
   getGeolocationPermissionState,
   getPermissionDeniedMessage,
   hasOfficeGeofence,
+  isGeofenceFixFinal,
   requestBestPosition,
 } from './geoUtils.js';
 import {
@@ -132,7 +133,6 @@ function EyeIcon({ hidden = false }) {
 
 export default function AbsenPage({
   session,
-  userProfile,
   currentEmployee,
   isLoading = false,
   offices,
@@ -152,6 +152,7 @@ export default function AbsenPage({
   onSignOut,
   dataError = '',
   onRetryLoad,
+  isOnline = true,
 }) {
   const office = resolveOfficeFromLocation(
     typeof window !== 'undefined' ? window.location.search : '',
@@ -180,9 +181,12 @@ export default function AbsenPage({
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimeoutRef = useRef(null);
   const [shiftCode, setShiftCode] = useState('');
   const [submittingAction, setSubmittingAction] = useState(false);
   const [actionError, setActionError] = useState('');
+  const [geoSyncError, setGeoSyncError] = useState(false);
   const [errors, setErrors] = useState({});
   const [geoState, setGeoState] = useState({
     status: 'idle',
@@ -199,7 +203,48 @@ export default function AbsenPage({
   // Guard sinkron agar double-tap/Enter saat GPS dibaca tidak mengirim dua RPC.
   const submittingRef = useRef(false);
   const inlineLoginSubmittingRef = useRef(false);
+  const submittingLateReqRef = useRef(false);
   const lastResumeRetryRef = useRef(0);
+  const geoAbortRef = useRef(null);
+  const geoRequestIdRef = useRef(0);
+
+  useEffect(
+    () => () => {
+      geoRequestIdRef.current += 1;
+      geoAbortRef.current?.abort();
+      geoAbortRef.current = null;
+      if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    },
+    []
+  );
+
+  const handleCopyAbsenLink = async () => {
+    const link = window.location.href;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      let textarea = null;
+      try {
+        textarea = document.createElement('textarea');
+        textarea.value = link;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+      } catch {
+        // Biarkan copied tetap false bila fallback juga gagal.
+      } finally {
+        if (textarea && textarea.parentNode) textarea.parentNode.removeChild(textarea);
+      }
+    }
+    if (copyTimeoutRef.current) clearTimeout(copyTimeoutRef.current);
+    setLinkCopied(copied);
+    copyTimeoutRef.current = setTimeout(() => setLinkCopied(false), 2500);
+  };
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -218,6 +263,11 @@ export default function AbsenPage({
   const isGeofenceRequired = hasOfficeGeofence(office);
 
   const checkOfficeLocation = useCallback(async () => {
+    geoRequestIdRef.current += 1;
+    const requestId = geoRequestIdRef.current;
+    geoAbortRef.current?.abort();
+    geoAbortRef.current = null;
+
     if (!office || !hasOfficeGeofence(office)) {
       setGeoState({
         status: 'idle',
@@ -232,6 +282,9 @@ export default function AbsenPage({
       return null;
     }
 
+    const controller = new AbortController();
+    geoAbortRef.current = controller;
+
     setGeoState((prev) => ({
       ...prev,
       status: 'checking',
@@ -240,8 +293,12 @@ export default function AbsenPage({
 
     try {
       const coords = await requestBestPosition({
-        isAcceptable: (candidate) => evaluateOfficeGeofence(office, candidate).allowed,
+        signal: controller.signal,
+        // Berhenti lebih awal bila bacaan sudah akurat (di dalam atau di luar radius);
+        // hanya bacaan berakurasi rendah yang perlu ditunggu sampai timeout.
+        isAcceptable: (candidate) => isGeofenceFixFinal(office, candidate),
       });
+      if (controller.signal.aborted || requestId !== geoRequestIdRef.current) return null;
       const result = evaluateOfficeGeofence(office, coords);
       const nextState = {
         status: result.allowed ? 'inside' : 'outside',
@@ -256,6 +313,13 @@ export default function AbsenPage({
       setGeoState(nextState);
       return nextState;
     } catch (err) {
+      if (
+        err?.name === 'AbortError' ||
+        controller.signal.aborted ||
+        requestId !== geoRequestIdRef.current
+      ) {
+        return null;
+      }
       const failState = {
         status: 'error',
         coords: null,
@@ -268,10 +332,25 @@ export default function AbsenPage({
       };
       setGeoState(failState);
       return failState;
+    } finally {
+      if (geoAbortRef.current === controller) geoAbortRef.current = null;
     }
   }, [office]);
 
-  const availableShifts = office ? getShiftsForOffice(office.id, officeShifts) : [];
+  const availableShifts = useMemo(
+    () => (office ? getShiftsForOffice(office.id, officeShifts) : []),
+    [office, officeShifts]
+  );
+
+  useEffect(() => {
+    if (!office || shiftCode) return;
+    const openShifts = availableShifts.filter((shift) =>
+      getCheckInAvailability(shift, now, office.id, officeShifts).canCheckIn
+    );
+    if (openShifts.length === 1) {
+      setShiftCode(openShifts[0].code || openShifts[0].id);
+    }
+  }, [office, officeShifts, availableShifts, shiftCode, now]);
 
   const todayRecord = currentEmployee
     ? attendanceRecords.find(
@@ -281,6 +360,12 @@ export default function AbsenPage({
           Boolean(item.checkInTime)
       )
     : null;
+
+  useEffect(() => {
+    // Setelah data hari ini masuk (mis. hasil rekonsiliasi setelah respons hilang),
+    // pesan error dari percobaan sebelumnya tidak relevan lagi.
+    if (todayRecord?.checkInTime) setActionError('');
+  }, [todayRecord?.id, todayRecord?.checkInTime, todayRecord?.checkOutTime]);
 
   const recordedOfficeId = todayRecord?.officeId || '';
   const recordedOfficeName =
@@ -302,6 +387,15 @@ export default function AbsenPage({
   const sessionUserId = session?.user?.id || null;
   const currentEmployeeId = currentEmployee?.id || null;
   const todayCheckOutTime = todayRecord?.checkOutTime || null;
+
+  useEffect(() => {
+    setGeoSyncError(false);
+    setActionError('');
+  }, [officeId]);
+
+  useEffect(() => {
+    if (isGeofenceRequired) setGeoSyncError(false);
+  }, [isGeofenceRequired]);
 
   useEffect(() => {
     if (!officeId || isLoading || !sessionUserId || !currentEmployeeId) {
@@ -493,6 +587,8 @@ export default function AbsenPage({
 
   useEffect(() => {
     const handleResume = () => {
+      // Jangan membatalkan pembacaan GPS yang sedang dipakai submit aktif.
+      if (submittingRef.current || submittingLateReqRef.current) return;
       setNow(new Date());
       setGeoState({
         status: 'idle',
@@ -523,9 +619,11 @@ export default function AbsenPage({
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pageshow', handlePageShow);
+    window.addEventListener('online', handleResume);
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pageshow', handlePageShow);
+      window.removeEventListener('online', handleResume);
     };
   }, [sessionUserId, onRetryLoad]);
 
@@ -594,9 +692,13 @@ export default function AbsenPage({
           geoState.capturedAt &&
           Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
         const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
-        if (!latestGeo || latestGeo.status !== 'inside') {
+        if (!latestGeo) {
+          setActionError('Pembacaan lokasi diperbarui. Tekan tombol Check-in sekali lagi untuk melanjutkan.');
+          return;
+        }
+        if (latestGeo.status !== 'inside') {
           setActionError(
-            latestGeo?.message || `Anda harus berada di dalam radius ${office.name} untuk check-in.`
+            latestGeo.message || `Anda harus berada di dalam radius ${office.name} untuk check-in.`
           );
           return;
         }
@@ -621,9 +723,22 @@ export default function AbsenPage({
         coords: coordsForSubmit,
         deviceId,
       });
+      setGeoSyncError(false);
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
+      const isGeoOnlyError = ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(
+        err?.code
+      );
+      if (!isGeofenceRequired && isGeoOnlyError) {
+        setGeoSyncError(true);
+      }
       setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-in.'));
+      // Respons bisa hilang di tengah jalan padahal RPC sudah mencatat record.
+      // Muat ulang data; bila record hari ini sudah ada, halaman otomatis pindah
+      // ke tahap Check-out sambil membersihkan pesan error.
+      if (isOnline && onRetryLoad && !isGeoOnlyError) {
+        onRetryLoad();
+      }
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
@@ -665,15 +780,16 @@ export default function AbsenPage({
     try {
       let coordsForSubmit = geoState.coords;
       if (isGeofenceRequired) {
-        const isGeoFresh =
-          geoState.status === 'inside' &&
-          geoState.coords &&
-          geoState.capturedAt &&
-          Date.now() - geoState.capturedAt <= GPS_FRESHNESS_TTL_MS;
-        const latestGeo = isGeoFresh ? geoState : await checkOfficeLocation();
-        if (!latestGeo || latestGeo.status !== 'inside') {
+        // Check-out selalu membaca GPS baru agar koordinat tidak identik dengan cache
+        // check-in (yang dapat memicu flag IDENTICAL_COORDS) dan memastikan posisi terkini.
+        const latestGeo = await checkOfficeLocation();
+        if (!latestGeo) {
+          setActionError('Pembacaan lokasi diperbarui. Tekan tombol Check-out sekali lagi untuk melanjutkan.');
+          return;
+        }
+        if (latestGeo.status !== 'inside') {
           setActionError(
-            latestGeo?.message || `Anda harus berada di dalam radius ${office.name} untuk check-out.`
+            latestGeo.message || `Anda harus berada di dalam radius ${office.name} untuk check-out.`
           );
           return;
         }
@@ -691,9 +807,19 @@ export default function AbsenPage({
         coords: coordsForSubmit,
         deviceId,
       });
+      setGeoSyncError(false);
     } catch (err) {
       await refreshDeviceStateAfterServerError(err);
+      const isGeoOnlyError = ['GPS_ACCURACY_TOO_LOW', 'GPS_INVALID', 'OUTSIDE_GEOFENCE'].includes(
+        err?.code
+      );
+      if (!isGeofenceRequired && isGeoOnlyError) {
+        setGeoSyncError(true);
+      }
       setActionError(attendanceActionErrorMessage(err, 'Gagal mencatat check-out.', 'check-out'));
+      if (isOnline && onRetryLoad && !isGeoOnlyError) {
+        onRetryLoad();
+      }
     } finally {
       submittingRef.current = false;
       setSubmittingAction(false);
@@ -745,7 +871,14 @@ export default function AbsenPage({
 
   const handleSubmitLateRequest = async (event) => {
     event.preventDefault();
-    if (!office || !currentEmployee || !session?.user?.id || submittingLateReq || !onSubmitLateRequest) {
+    if (
+      !office ||
+      !currentEmployee ||
+      !session?.user?.id ||
+      submittingLateReq ||
+      submittingLateReqRef.current ||
+      !onSubmitLateRequest
+    ) {
       return;
     }
 
@@ -761,6 +894,7 @@ export default function AbsenPage({
       return;
     }
 
+    submittingLateReqRef.current = true;
     setSubmittingLateReq(true);
     setLateReqError('');
     try {
@@ -781,6 +915,7 @@ export default function AbsenPage({
     } catch (err) {
       setLateReqError(mapUserError(err, 'Gagal mengirim izin terlambat ke Manajer/HR.'));
     } finally {
+      submittingLateReqRef.current = false;
       setSubmittingLateReq(false);
     }
   };
@@ -797,8 +932,44 @@ export default function AbsenPage({
           untuk bantuan.
         </p>
       </div>
+      <button
+        type="button"
+        className="btn btn-primary absen-submit-btn"
+        onClick={() => {
+          if (onRetryLoad) onRetryLoad();
+          else window.location.reload();
+        }}
+      >
+        Coba Lagi
+      </button>
     </div>
   );
+
+  const renderGeoSyncError = () =>
+    geoSyncError ? (
+      <div className="absen-error-banner" role="alert">
+        <AlertTriangleIcon />
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <h2>Pengaturan GPS Kantor Belum Termuat</h2>
+          <p>
+            Server meminta verifikasi GPS, tetapi data lokasi kantor belum termuat di perangkat
+            ini. Muat ulang data, lalu periksa lokasi GPS kembali. Bila berlanjut, hubungi
+            Manajer/HR.
+          </p>
+          <button
+            type="button"
+            className="btn absen-geo-refresh-btn"
+            style={{ marginTop: '10px' }}
+            onClick={() => {
+              if (onRetryLoad) onRetryLoad();
+              else window.location.reload();
+            }}
+          >
+            Muat Ulang Data
+          </button>
+        </div>
+      </div>
+    ) : null;
 
   const renderLoginPrompt = () => (
     <form className="absen-form" onSubmit={handleLoginSubmit} noValidate>
@@ -818,7 +989,11 @@ export default function AbsenPage({
           autoComplete="email"
           placeholder="nama@perusahaan.com"
           value={loginEmail}
-          onChange={(e) => setLoginEmail(e.target.value)}
+          onChange={(e) => {
+            setLoginEmail(e.target.value);
+            setActionError('');
+          }}
+          aria-invalid={Boolean(actionError && !loginEmail.trim())}
           required
         />
       </div>
@@ -835,7 +1010,11 @@ export default function AbsenPage({
             autoComplete="current-password"
             placeholder="Masukkan password"
             value={loginPassword}
-            onChange={(e) => setLoginPassword(e.target.value)}
+            onChange={(e) => {
+              setLoginPassword(e.target.value);
+              setActionError('');
+            }}
+            aria-invalid={Boolean(actionError && !loginPassword)}
             required
           />
           <button
@@ -851,13 +1030,13 @@ export default function AbsenPage({
       </div>
 
       {actionError && (
-        <div className="field-error" style={{ marginBottom: '12px' }}>
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
           {actionError}
         </div>
       )}
 
       {displayAuthError && (
-        <div className="field-error" style={{ marginBottom: '12px' }}>
+        <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>
           {displayAuthError}
         </div>
       )}
@@ -1009,10 +1188,16 @@ export default function AbsenPage({
 
             <button
               type="submit"
-              className={`btn btn-primary absen-submit-btn${submittingDeviceReq ? ' btn--loading' : ''}`}
-              disabled={submittingDeviceReq}
+              className={`btn btn-primary absen-submit-btn${submittingDeviceReq ? ' btn--loading' : ''}${
+                !isOnline ? ' absen-submit-btn--locked' : ''
+              }`}
+              disabled={submittingDeviceReq || !isOnline}
             >
-              {submittingDeviceReq ? 'Mengirim Izin...' : 'Ajukan Izin ke Manajer/HR'}
+              {!isOnline
+                ? 'Tidak Ada Koneksi'
+                : submittingDeviceReq
+                  ? 'Mengirim Izin...'
+                  : 'Ajukan Izin ke Manajer/HR'}
             </button>
           </form>
         )}
@@ -1100,9 +1285,8 @@ export default function AbsenPage({
           Akun Belum Terhubung ke Profil Karyawan
         </strong>
         <p style={{ fontSize: '13px', color: 'var(--text-secondary)', lineHeight: 1.55 }}>
-          Akun <strong>{session?.user?.email}</strong> ({userProfile?.role || 'tanpa profil'})
-          belum dihubungkan ke data karyawan di sistem. Hubungi
-          Manajer/HR untuk menghubungkan profil karyawan Anda.
+          Akun <strong>{session?.user?.email || 'Anda'}</strong> belum terhubung ke profil
+          karyawan di sistem. Hubungi Manajer/HR untuk menghubungkan profil karyawan Anda.
         </p>
       </div>
     </div>
@@ -1222,7 +1406,10 @@ export default function AbsenPage({
     const isCheckInClosed = Boolean(checkInAvailability && !checkInAvailability.canCheckIn);
     const isWindowLocked = isCheckInClosed || allShiftsClosed;
     const isCheckInLocked =
-      isWindowLocked || !selectedShiftObj || (isGeofenceRequired && geoState.status !== 'inside');
+      isWindowLocked ||
+      !selectedShiftObj ||
+      (isGeofenceRequired && geoState.status !== 'inside') ||
+      !isOnline;
     const selectedCountdownMinutes =
       checkInAvailability?.reason === 'too_early'
         ? minutesUntilTime(now, checkInAvailability.openTime)
@@ -1309,7 +1496,11 @@ export default function AbsenPage({
           <p className="absen-field-hint">
             Pilih shift kerja Anda. Label &ldquo;Belum buka&rdquo; atau &ldquo;Tutup&rdquo; menandakan di luar jam check-in.
           </p>
-          {errors.shiftCode && <div className="field-error">{errors.shiftCode}</div>}
+          {errors.shiftCode && (
+            <div className="field-error" role="alert">
+              {errors.shiftCode}
+            </div>
+          )}
         </div>
 
         {checkInAvailability ? (
@@ -1374,9 +1565,10 @@ export default function AbsenPage({
         )}
 
         {renderGeofenceStatus()}
+        {renderGeoSyncError()}
 
         {actionError && (
-          <div className="field-error" style={{ marginTop: '10px', marginBottom: '4px' }}>
+          <div className="field-error" role="alert" style={{ marginTop: '10px', marginBottom: '4px' }}>
             {actionError}
           </div>
         )}
@@ -1389,15 +1581,17 @@ export default function AbsenPage({
           }${submittingAction ? ' btn--loading' : ''}`}
           disabled={submittingAction || isCheckInLocked}
         >
-          {submittingAction
-            ? 'Menyimpan...'
-            : !selectedShiftObj && !allShiftsClosed
-              ? 'Pilih shift terlebih dahulu'
-              : isWindowLocked
-                ? 'Check-in (Terkunci)'
-                : isGeofenceRequired && geoState.status !== 'inside'
-                  ? getGeoLockedButtonLabel(geoState)
-                  : 'Check-in'}
+          {!isOnline
+            ? 'Tidak Ada Koneksi'
+            : submittingAction
+              ? 'Menyimpan...'
+              : !selectedShiftObj && !allShiftsClosed
+                ? 'Pilih shift terlebih dahulu'
+                : isWindowLocked
+                  ? 'Check-in (Terkunci)'
+                  : isGeofenceRequired && geoState.status !== 'inside'
+                    ? getGeoLockedButtonLabel(geoState)
+                    : 'Check-in'}
         </button>
       </form>
 
@@ -1475,10 +1669,16 @@ export default function AbsenPage({
 
               <button
                 type="submit"
-                className={`btn btn-primary absen-submit-btn${submittingLateReq ? ' btn--loading' : ''}`}
-                disabled={submittingLateReq}
+                className={`btn btn-primary absen-submit-btn${submittingLateReq ? ' btn--loading' : ''}${
+                  !isOnline ? ' absen-submit-btn--locked' : ''
+                }`}
+                disabled={submittingLateReq || !isOnline}
               >
-                {submittingLateReq ? 'Mengirim Izin...' : 'Ajukan Izin Terlambat'}
+                {!isOnline
+                  ? 'Tidak Ada Koneksi'
+                  : submittingLateReq
+                    ? 'Mengirim Izin...'
+                    : 'Ajukan Izin Terlambat'}
               </button>
             </form>
           )}
@@ -1545,31 +1745,41 @@ export default function AbsenPage({
         </div>
 
         {renderGeofenceStatus()}
+        {renderGeoSyncError()}
 
-        {actionError && <div className="field-error">{actionError}</div>}
+        {actionError && (
+          <div className="field-error" role="alert">
+            {actionError}
+          </div>
+        )}
 
         <div className="absen-checkout-actions">
           <button
             type="button"
             disabled={
+              !isOnline ||
               !availability.canCheckout ||
               submittingAction ||
               (isGeofenceRequired && geoState.status !== 'inside')
             }
             className={`btn absen-checkout-btn ${
-              availability.canCheckout && (!isGeofenceRequired || geoState.status === 'inside')
+              isOnline &&
+              availability.canCheckout &&
+              (!isGeofenceRequired || geoState.status === 'inside')
                 ? 'absen-checkout-btn--ready'
                 : 'absen-checkout-btn--locked'
             }${submittingAction ? ' btn--loading' : ''}`}
             onClick={handleCheckOutClick}
           >
-            {submittingAction
-              ? 'Menyimpan...'
-              : !availability.canCheckout
-                ? 'Check-out (Belum Dibuka)'
-                : isGeofenceRequired && geoState.status !== 'inside'
-                  ? getGeoLockedButtonLabel(geoState)
-                  : 'Check-out Sekarang'}
+            {!isOnline
+              ? 'Tidak Ada Koneksi'
+              : submittingAction
+                ? 'Menyimpan...'
+                : !availability.canCheckout
+                  ? 'Check-out (Belum Dibuka)'
+                  : isGeofenceRequired && geoState.status !== 'inside'
+                    ? getGeoLockedButtonLabel(geoState)
+                    : 'Check-out Sekarang'}
           </button>
 
           <p className="absen-checkout-status" role="status" aria-live="polite">
@@ -1701,10 +1911,20 @@ export default function AbsenPage({
         {inAppBrowserName && (
           <div className="inapp-browser-banner" role="status">
             <p>
-              Anda membuka halaman ini dari {inAppBrowserName}. Agar lokasi dan sesi login
-              tersimpan, buka kembali link absensi di{' '}
-              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Safari' : 'Chrome'}.
+              Anda membuka halaman ini dari {inAppBrowserName}. Agar izin lokasi dan sesi login
+              tersimpan, buka link ini di{' '}
+              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Safari' : 'Chrome'} melalui menu{' '}
+              {deviceOS === 'iPhone' || deviceOS === 'iPad' ? 'Bagikan' : '⋮'} &gt; Buka di Browser.
             </p>
+            <button type="button" className="btn btn-sm inapp-copy-btn" onClick={handleCopyAbsenLink}>
+              {linkCopied ? 'Link Tersalin' : 'Salin Link Absensi'}
+            </button>
+          </div>
+        )}
+
+        {!isOnline && (
+          <div className="offline-banner absen-offline-banner" role="status">
+            Koneksi terputus. Sambungkan internet sebelum melanjutkan absensi.
           </div>
         )}
 
@@ -1728,7 +1948,9 @@ export default function AbsenPage({
         </div>
 
         {!office
-          ? renderUnknownOffice()
+          ? isLoading
+            ? renderLoadingSkeleton()
+            : renderUnknownOffice()
           : isLoading || (session && currentEmployee && deviceState.status === 'checking')
             ? renderLoadingSkeleton()
             : !session

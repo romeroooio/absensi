@@ -1,13 +1,70 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { countDurationDays, formatFullDateId, formatShortDateId } from '../../services/attendanceService.js';
+import { fetchAttendanceRecordForDate } from '../../services/supabaseRepository.js';
 import { mapUserError } from '../../utils/errorMessages.js';
+import { findLateApprovalConflict } from './approvalConflict.js';
 
-export default function ApprovalDetailModal({ request, isOpen, onClose, onDecision }) {
+export default function ApprovalDetailModal({
+  request,
+  isOpen,
+  onClose,
+  onDecision,
+  attendanceRecords = [],
+  requests = [],
+}) {
   const [note, setNote] = useState(request?.decisionNote || '');
   const [error, setError] = useState('');
   const [submittingDecision, setSubmittingDecision] = useState(null);
+  const [remoteAttendanceRecord, setRemoteAttendanceRecord] = useState(null);
+  const [conflictChecking, setConflictChecking] = useState(
+    () => request?.kind === 'late' && request?.status === 'Menunggu'
+  );
+  const [conflictLookupError, setConflictLookupError] = useState('');
+  const [conflictLookupNonce, setConflictLookupNonce] = useState(0);
+
+  const requestKind = request?.kind || '';
+  const requestStatus = request?.status || '';
+  const requestEmployeeId = request?.employeeId || '';
+  const requestAttendanceDate = request?.attendanceDate || '';
+
+  useEffect(() => {
+    if (
+      requestKind !== 'late' ||
+      requestStatus !== 'Menunggu' ||
+      !requestEmployeeId ||
+      !requestAttendanceDate
+    ) {
+      setRemoteAttendanceRecord(null);
+      setConflictChecking(false);
+      setConflictLookupError('');
+      return undefined;
+    }
+
+    let active = true;
+    setConflictChecking(true);
+    setConflictLookupError('');
+    fetchAttendanceRecordForDate(requestEmployeeId, requestAttendanceDate)
+      .then((record) => {
+        if (!active) return;
+        setRemoteAttendanceRecord(record || null);
+      })
+      .catch(() => {
+        if (!active) return;
+        setRemoteAttendanceRecord(null);
+        setConflictLookupError(
+          'Catatan absensi tanggal ini belum dapat diperiksa. Tekan "Coba Periksa Ulang" sebelum memutuskan.'
+        );
+      })
+      .finally(() => {
+        if (active) setConflictChecking(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [requestKind, requestStatus, requestEmployeeId, requestAttendanceDate, conflictLookupNonce]);
 
   if (!request) return null;
 
@@ -28,8 +85,43 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
           ? formatFullDateId(request.startDate)
           : `${formatShortDateId(request.startDate)} – ${formatShortDateId(request.endDate)}`;
 
+  // Approval izin terlambat menulis baris 'Terlambat' lewat ON CONFLICT. Bila HR
+  // sudah punya catatan manual lain pada tanggal itu (Cuti/Izin/Sakit/OFF/Tidak Hadir/Hadir),
+  // atau masih ada pengajuan cuti/izin aktif yang mencakup tanggal tersebut,
+  // jangan sampai catatan/pengajuan itu tertimpa.
+  const lateConflict = isLateRequest
+    ? findLateApprovalConflict({
+        request,
+        attendanceRecords,
+        remoteAttendanceRecord,
+        requests,
+      })
+    : null;
+  const isLateApprovalBlocked =
+    Boolean(lateConflict) || conflictChecking || Boolean(conflictLookupError);
+
   const handleApprove = async () => {
     if (isSubmitting) return;
+    if (conflictChecking) {
+      setError('Sedang memeriksa catatan absensi tanggal tersebut. Coba lagi sebentar.');
+      return;
+    }
+    if (conflictLookupError) {
+      setError(conflictLookupError);
+      return;
+    }
+    if (lateConflict?.kind === 'attendance') {
+      setError(
+        `Tidak dapat menyetujui: sudah ada catatan ${lateConflict.record.status} pada tanggal tersebut. Ubah/hapus catatan di Matriks Absensi terlebih dahulu.`
+      );
+      return;
+    }
+    if (lateConflict?.kind === 'leave') {
+      setError(
+        `Tidak dapat menyetujui: masih ada pengajuan ${lateConflict.request.type} (${lateConflict.request.status}) yang mencakup tanggal tersebut. Selesaikan pengajuan cuti/izin itu terlebih dahulu.`
+      );
+      return;
+    }
     setError('');
     setSubmittingDecision('approve');
     try {
@@ -103,9 +195,20 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
               type="button"
               className={`btn btn-success${submittingDecision === 'approve' ? ' btn--loading' : ''}`}
               onClick={handleApprove}
-              disabled={isSubmitting}
+              disabled={isSubmitting || isLateApprovalBlocked}
+              title={
+                isLateApprovalBlocked
+                  ? 'Ubah atau hapus catatan absensi hari tersebut terlebih dahulu'
+                  : undefined
+              }
             >
-              {submittingDecision === 'approve' ? 'Menyimpan...' : 'Setujui'}
+              {submittingDecision === 'approve'
+                ? 'Menyimpan...'
+                : conflictChecking
+                  ? 'Memeriksa...'
+                  : isLateApprovalBlocked
+                    ? 'Setujui (Terblokir)'
+                    : 'Setujui'}
             </button>
           </>
         ) : (
@@ -202,12 +305,55 @@ export default function ApprovalDetailModal({ request, isOpen, onClose, onDecisi
                 </div>
               </div>
             </div>
-            {request.status === 'Menunggu' && (
+            {request.status === 'Menunggu' && conflictChecking && (
+              <p className="modal-info-meta" role="status" aria-live="polite" style={{ margin: 0 }}>
+                Memeriksa catatan absensi dan pengajuan cuti/izin pada tanggal tersebut...
+              </p>
+            )}
+            {request.status === 'Menunggu' && conflictLookupError && (
+              <div className="device-conflict-alert" role="alert">
+                <strong>Pemeriksaan Belum Berhasil</strong>
+                <p>{conflictLookupError}</p>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setConflictLookupNonce((n) => n + 1)}
+                  disabled={conflictChecking}
+                >
+                  Coba Periksa Ulang
+                </button>
+              </div>
+            )}
+            {request.status === 'Menunggu' && !conflictChecking && !conflictLookupError && !lateConflict && (
               <p className="modal-info-meta" style={{ margin: 0 }}>
                 Menyetujui pengajuan ini akan otomatis mencatat status{' '}
                 <strong>Terlambat</strong> pada hari tersebut agar karyawan dapat melakukan
                 check-out.
               </p>
+            )}
+            {request.status === 'Menunggu' && lateConflict?.kind === 'attendance' && (
+              <div className="device-conflict-alert" role="alert">
+                <strong>Catatan Absensi Sudah Ada</strong>
+                <p>
+                  Tanggal {formatFullDateId(request.attendanceDate)} sudah memiliki catatan{' '}
+                  <strong>{lateConflict.record.status}</strong>. Menyetujui izin terlambat akan
+                  menimpa catatan tersebut, sehingga tombol Setujui dikunci. Ubah atau hapus
+                  catatan di Matriks Absensi terlebih dahulu, lalu tinjau ulang pengajuan ini.
+                </p>
+              </div>
+            )}
+            {request.status === 'Menunggu' && lateConflict?.kind === 'leave' && (
+              <div className="device-conflict-alert" role="alert">
+                <strong>Pengajuan Cuti/Izin Masih Aktif</strong>
+                <p>
+                  Karyawan masih memiliki pengajuan <strong>{lateConflict.request.type}</strong>{' '}
+                  berstatus <strong>{lateConflict.request.status}</strong> pada{' '}
+                  {formatShortDateId(lateConflict.request.startDate)} –{' '}
+                  {formatShortDateId(lateConflict.request.endDate)}. Menyetujui izin terlambat
+                  akan membuat status ganda. Selesaikan pengajuan cuti/izin tersebut terlebih
+                  dahulu.
+                </p>
+              </div>
             )}
           </>
         ) : (

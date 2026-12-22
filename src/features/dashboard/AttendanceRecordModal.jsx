@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { getTodayIso, getWitaParts } from '../../services/attendanceService.js';
 import { mapUserError } from '../../utils/errorMessages.js';
@@ -31,6 +31,7 @@ export default function AttendanceRecordModal({
   const [submitError, setSubmitError] = useState('');
   const [confirmOverwrite, setConfirmOverwrite] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   const requiresTime = status === 'Hadir' || status === 'Terlambat';
 
@@ -65,13 +66,14 @@ export default function AttendanceRecordModal({
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (isSubmitting || !validate()) return;
+    if (isSubmitting || submittingRef.current || !validate()) return;
     if (existingRecord && !confirmOverwrite) {
       setSubmitError('Centang konfirmasi untuk menimpa data absensi yang sudah tercatat.');
       return;
     }
 
     const selectedEmp = employees.find((emp) => emp.id === employeeId);
+    submittingRef.current = true;
     setIsSubmitting(true);
     setSubmitError('');
     try {
@@ -83,10 +85,19 @@ export default function AttendanceRecordModal({
         time: requiresTime ? time || '' : '',
         status,
         note: note.trim(),
+        // Pertahankan metadata operasional record yang ada (kantor, shift, check-out)
+        // saat HR mengoreksi status/jam lewat pencatatan manual.
+        checkOutTime: requiresTime ? existingRecord?.checkOutTime || null : null,
+        officeId: existingRecord?.officeId || null,
+        office: existingRecord?.office || '',
+        shiftId: existingRecord?.shiftId || null,
+        shiftLabel: existingRecord?.shiftLabel || '',
+        source: 'manual',
       });
     } catch (err) {
       setSubmitError(mapUserError(err, 'Gagal menyimpan absensi. Coba lagi.'));
     } finally {
+      submittingRef.current = false;
       setIsSubmitting(false);
     }
   };

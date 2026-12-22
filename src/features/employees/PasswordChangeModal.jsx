@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import { mapUserError } from '../../utils/errorMessages.js';
 
@@ -19,11 +19,12 @@ export default function PasswordChangeModal({
   const [showCurrent, setShowCurrent] = useState(false);
   const [showNew, setShowNew] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
   const [error, setError] = useState('');
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || submittingRef.current) return;
     setError('');
 
     if (!isChangeMode) {
@@ -32,6 +33,7 @@ export default function PasswordChangeModal({
         setError('Masukkan alasan minimal 5 karakter.');
         return;
       }
+      submittingRef.current = true;
       setSubmitting(true);
       try {
         await onSubmitRequest?.(trimmedReason);
@@ -39,6 +41,7 @@ export default function PasswordChangeModal({
       } catch (err) {
         setError(mapUserError(err, 'Gagal mengirim permintaan izin ganti password. Coba lagi.'));
       } finally {
+        submittingRef.current = false;
         setSubmitting(false);
       }
       return;
@@ -66,6 +69,7 @@ export default function PasswordChangeModal({
       return;
     }
 
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       await onChangePassword?.({
@@ -77,6 +81,7 @@ export default function PasswordChangeModal({
     } catch (err) {
       setError(mapUserError(err, 'Gagal memperbarui password akun. Coba lagi.'));
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -221,7 +226,7 @@ export default function PasswordChangeModal({
         )}
 
         {error && (
-          <div role="alert" className="modal-alert-error modal-alert-error--spaced">
+          <div id="password-change-error" role="alert" className="modal-alert-error modal-alert-error--spaced">
             {error}
           </div>
         )}

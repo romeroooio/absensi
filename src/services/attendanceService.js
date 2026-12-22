@@ -211,11 +211,6 @@ export function countDurationDays(startDateStr, endDateStr) {
   return Math.max(1, diff);
 }
 
-export function isTimeBeforeOrEqual(timeA, timeB) {
-  if (!timeA || !timeB) return false;
-  return timeA <= timeB;
-}
-
 export function getInitials(name) {
   const parts = String(name || '')
     .trim()
@@ -239,6 +234,70 @@ export function getPresentShiftLabel(record) {
   return 'Hadir';
 }
 
+// Indeks cache per array (WeakMap): array state React bersifat immutable, jadi
+// matriks besar tidak perlu memindai ulang seluruh record untuk setiap sel.
+const attendanceIndexCache = new WeakMap();
+const requestIndexCache = new WeakMap();
+
+function buildAttendanceIndex(records) {
+  const index = new Map();
+  for (const item of records) {
+    if (!item?.employeeId || !item?.date) continue;
+    const key = `${item.employeeId}|${String(item.date).slice(0, 10)}`;
+    if (!index.has(key)) index.set(key, item);
+  }
+  return index;
+}
+
+function getAttendanceIndex(records) {
+  if (!Array.isArray(records)) return null;
+  const length = records.length;
+  const first = records[0] || null;
+  const last = records[length - 1] || null;
+  const cached = attendanceIndexCache.get(records);
+  if (
+    cached &&
+    cached.length === length &&
+    cached.first === first &&
+    cached.last === last
+  ) {
+    return cached.index;
+  }
+  const next = { length, first, last, index: buildAttendanceIndex(records) };
+  attendanceIndexCache.set(records, next);
+  return next.index;
+}
+
+function buildRequestIndex(requests) {
+  const index = new Map();
+  for (const req of requests) {
+    if (!req?.employeeId) continue;
+    const list = index.get(req.employeeId);
+    if (list) list.push(req);
+    else index.set(req.employeeId, [req]);
+  }
+  return index;
+}
+
+function getEmployeeRequests(requests, employeeId) {
+  if (!Array.isArray(requests) || !employeeId) return [];
+  const length = requests.length;
+  const first = requests[0] || null;
+  const last = requests[length - 1] || null;
+  const cached = requestIndexCache.get(requests);
+  if (
+    cached &&
+    cached.length === length &&
+    cached.first === first &&
+    cached.last === last
+  ) {
+    return cached.index.get(employeeId) || [];
+  }
+  const next = { length, first, last, index: buildRequestIndex(requests) };
+  requestIndexCache.set(requests, next);
+  return next.index.get(employeeId) || [];
+}
+
 /**
  * Determine an employee's attendance/leave status for a given date and inspection time.
  */
@@ -253,9 +312,10 @@ export function getEmployeeDayStatus(
   const dateObj = parseIsoDate(dateIso);
   const weekday = dateObj.getDay();
 
-  const record = attendanceRecords.find(
-    (item) => item.date === dateIso && item.employeeId === employee.id
-  );
+  const recordIndex = getAttendanceIndex(attendanceRecords);
+  const record = recordIndex
+    ? recordIndex.get(`${employee.id}|${String(dateIso).slice(0, 10)}`)
+    : attendanceRecords.find((item) => item.date === dateIso && item.employeeId === employee.id);
 
   if (record) {
     if (record.status === 'Hadir') {
@@ -308,12 +368,9 @@ export function getEmployeeDayStatus(
   }
 
   // Check active approved or pending leave/sick request covering dateIso
-  const matchingRequests = requests.filter(
+  const matchingRequests = getEmployeeRequests(requests, employee.id).filter(
     (req) =>
-      req.employeeId === employee.id &&
-      req.status !== 'Ditolak' &&
-      dateIso >= req.startDate &&
-      dateIso <= req.endDate
+      req.status !== 'Ditolak' && dateIso >= req.startDate && dateIso <= req.endDate
   );
 
   const approvedReq = matchingRequests.find((req) => req.status === 'Disetujui');
@@ -364,62 +421,6 @@ export function getEmployeeDayStatus(
     code: 'not-yet',
     label: 'Terjadwal',
     detail: 'Hari kerja',
-  };
-}
-
-export function getMonthlySummary(
-  employee,
-  year,
-  monthIndex,
-  requests,
-  attendanceRecords = [],
-  todayIso = getTodayIso()
-) {
-  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
-  let presentDays = 0;
-  let offDays = 0;
-  let approvedLeaveDays = 0;
-  const calendarDays = [];
-
-  for (let day = 1; day <= daysInMonth; day += 1) {
-    const dateObj = new Date(year, monthIndex, day);
-    const iso = formatIsoDate(dateObj);
-    const status = getEmployeeDayStatus(
-      employee,
-      iso,
-      requests,
-      attendanceRecords,
-      '23:59',
-      todayIso
-    );
-
-    if (status.code === 'present' || status.code === 'late') presentDays += 1;
-    if (status.code === 'off') offDays += 1;
-    if (
-      status.code === 'leave' &&
-      iso.startsWith(`${year}-${String(monthIndex + 1).padStart(2, '0')}`)
-    ) {
-      approvedLeaveDays += 1;
-    }
-
-    calendarDays.push({
-      day,
-      iso,
-      weekday: dateObj.getDay(),
-      status,
-    });
-  }
-
-  const leaveQuota = Number(employee.leaveQuota) || 0;
-  const usedLeave = Number(employee.usedLeave) || 0;
-  const remainingLeave = Math.max(0, leaveQuota - usedLeave);
-
-  return {
-    presentDays,
-    offDays,
-    remainingLeave,
-    approvedLeaveDays,
-    calendarDays,
   };
 }
 

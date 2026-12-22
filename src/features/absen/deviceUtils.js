@@ -57,10 +57,12 @@ export function getInAppBrowserName(userAgent) {
   if (!ua) return null;
 
   if (/whatsapp/i.test(ua)) return 'WhatsApp';
+  if (/telegram/i.test(ua)) return 'Telegram';
   if (/\bLINE\//i.test(ua)) return 'LINE';
   if (/instagram/i.test(ua)) return 'Instagram';
   if (/FBAN|FBAV|FB_IAB|Facebook/i.test(ua)) return 'Facebook';
   if (/TikTok|musical_ly/i.test(ua)) return 'TikTok';
+  if (/Microsoft Teams|Teams\/\d/i.test(ua)) return 'Microsoft Teams';
   if (/\bGSA\//i.test(ua)) return 'Google App';
   return null;
 }

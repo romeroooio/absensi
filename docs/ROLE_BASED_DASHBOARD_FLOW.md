@@ -38,5 +38,6 @@ Dokumen ini menjelaskan perbedaan akses, tampilan, dan pengamanan server antara 
 - **Validasi Server-Side Atomik (`public.submit_qr_attendance`):**
   - Memverifikasi **GPS Geofencing bila kantor terkonfigurasi** (`latitude`, `longitude`, dan `radius_meters` terisi; akurasi GPS wajib `<= 150 m`). Fail-open sementara: kantor yang belum diatur masih menerima QR tanpa pengecekan jarak.
   - **Device Binding saat ini nonaktif** (flag frontend bersama `DEVICE_BINDING_ENABLED = false` + migrasi `20261226`): perangkat baru/konflik tidak diblokir dan antrean izin perangkat HR dibekukan. Saat diaktifkan kembali, 1 perangkat hanya terikat ke 1 akun dan perangkat baru/konflik diblokir hingga disetujui HR.
-  - Memverifikasi jadwal shift kantor & jendela waktu server WITA (`Asia/Makassar`): Check-in dibuka 10 menit sebelum mulai shift, toleransi terlambat 30 menit, dan terkunci 1 jam setelah mulai shift; Check-out dibuka 20 menit sebelum selesai shift.
-  - Menentukan status otomatis `'Hadir'` atau `'Terlambat'` berdasarkan jam mulai shift.
+  - Memverifikasi jadwal shift kantor & jendela waktu server WITA (`Asia/Makassar`): Check-in dibuka 10 menit sebelum mulai shift dan ditutup 30 menit setelah mulai shift; Check-out dibuka 20 menit sebelum selesai shift hingga pukul 23:59.
+  - Check-in QR dalam jendela `-10` s.d. `+30` menit tercatat `'Hadir'`. Setelah jendela ditutup, karyawan mengajukan **Izin Terlambat** (`late_checkin_requests`); persetujuan HR lewat `decide_late_checkin_request` mencatat status `'Terlambat'` secara atomik agar Check-out QR dapat dilakukan.
+  - Manajer/HR dapat mengubah status sel matriks (Pagi, Sore, Pagi dan Sore, Terlambat, OFF, Cuti, Sakit, atau Hapus / Reset).

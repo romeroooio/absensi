@@ -42,6 +42,8 @@ const RPC_CODE_MESSAGES = {
   REQUEST_ALREADY_DECIDED: 'Pengajuan ini sudah diputuskan sebelumnya.',
   REQUEST_NOT_FOUND: 'Pengajuan tidak ditemukan. Muat ulang halaman lalu coba lagi.',
   DECISION_INVALID: 'Keputusan tidak valid. Muat ulang halaman lalu coba lagi.',
+  EMPLOYEE_NOT_FOUND:
+    'Data karyawan untuk akun ini tidak ditemukan. Hubungi Manajer/HR untuk memeriksa profil Anda.',
   FORBIDDEN: 'Anda tidak memiliki akses untuk tindakan ini.',
   DEVICE_MISMATCH:
     'Perangkat ini belum disetujui untuk akun Anda. Hubungi Manajer/HR untuk bantuan perangkat.',
@@ -56,15 +58,29 @@ function getErrorText(err) {
   return String(err.message || err.error_description || err.details || '');
 }
 
+const TECHNICAL_MESSAGE_PATTERN =
+  /(failed to|error:|exception|pgrst|jwt|sql\b|postgres|schema|constraint|violates|undefined|null|stack|could not find|does not exist|permission denied|row-level|row level|edge function)/i;
+
 function getErrorCode(err, text) {
+  const prefix = text.match(/^([A-Z][A-Z0-9_]+):/);
+  if (prefix) return prefix[1];
   if (err && typeof err === 'object') {
     const direct = String(err.code || '').trim().toUpperCase();
     if (direct) return direct;
     const status = err.status ?? err.statusCode;
     if (status === 401) return 'UNAUTHORIZED';
   }
-  const match = text.match(/^([A-Z][A-Z0-9_]+):/);
-  return match ? match[1] : '';
+  return '';
+}
+
+function isSafeUserFacingMessage(text) {
+  const trimmed = String(text || '').trim();
+  if (trimmed.length < 5 || trimmed.length > 350) return false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 32 || code === 127) return false;
+  }
+  return !TECHNICAL_MESSAGE_PATTERN.test(trimmed);
 }
 
 export function mapUserError(err, fallbackMessage) {
@@ -162,6 +178,10 @@ export function mapUserError(err, fallbackMessage) {
     lower.includes('failed to send a request to the edge function')
   ) {
     return SERVICE_NOT_READY_MESSAGE;
+  }
+
+  if (err && typeof err === 'object' && err.userFacing === true && isSafeUserFacingMessage(text)) {
+    return text.trim();
   }
 
   if (fallbackMessage) return fallbackMessage;

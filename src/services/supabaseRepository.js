@@ -445,6 +445,21 @@ export async function saveEmployeeToDb(employeeData) {
   return mapEmployeeFromDb(data);
 }
 
+async function extractEdgeFunctionErrorMessage(error) {
+  try {
+    const errorBody = await error.context?.json?.();
+    return typeof errorBody?.error === 'string' ? errorBody.error.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function throwUserFacingError(message) {
+  const err = new Error(message);
+  err.userFacing = true;
+  throw err;
+}
+
 export async function createEmployeeWithAccountInDb(employeeData) {
   const client = assertClient();
   const { data, error } = await client.functions.invoke('create-employee-account', {
@@ -468,16 +483,9 @@ export async function createEmployeeWithAccountInDb(employeeData) {
   });
 
   if (error) {
-    let serverMessage;
-    try {
-      const errorBody = await error.context?.json?.();
-      serverMessage = errorBody?.error || '';
-    } catch {
-      serverMessage = '';
-    }
-
+    const serverMessage = await extractEdgeFunctionErrorMessage(error);
     if (serverMessage) {
-      throw new Error(serverMessage);
+      throwUserFacingError(serverMessage);
     }
 
     throw new Error(
@@ -549,8 +557,9 @@ export async function fetchAttendanceRecords({
   return rows.map(mapAttendanceFromDb);
 }
 
-// Riwayat edit manual HR (Anti-Fraud Fase 1). Gagal-lembut ke [] bila tabel
-// audit belum ada (pra-migrasi 20261228) atau pemanggil bukan Manajer/HR.
+// Riwayat edit manual HR (Anti-Fraud Fase 1). Gagal-lembut ke [] hanya bila tabel
+// audit belum ada (pra-migrasi 20261228) atau akses ditolak; error jaringan nyata
+// dilempar agar UI tidak menampilkan "belum ada riwayat" secara keliru.
 export async function fetchAttendanceAuditLogs({ limit = 50 } = {}) {
   try {
     const client = assertClient();
@@ -561,11 +570,50 @@ export async function fetchAttendanceAuditLogs({ limit = 50 } = {}) {
       .order('created_at', { ascending: false })
       .limit(safeLimit);
 
-    if (error) return [];
+    if (error) {
+      const code = String(error.code || '').trim().toUpperCase();
+      if (code === '42P01' || code === 'PGRST205' || code === '42501') return [];
+      throw error;
+    }
     return (data || []).map(mapAttendanceAuditLogFromDb);
-  } catch {
-    return [];
+  } catch (err) {
+    const code = String(err?.code || '').trim().toUpperCase();
+    const message = String(err?.message || '');
+    if (
+      code === '42P01' ||
+      code === 'PGRST205' ||
+      code === '42501' ||
+      message.includes('does not exist')
+    ) {
+      return [];
+    }
+    throw err;
   }
+}
+
+/**
+ * Ambil satu baris absensi untuk (employee, tanggal) langsung dari server.
+ * Dipakai guard persetujuan Izin Terlambat karena daftar attendance yang
+ * dimuat HR hanya mencakup periode rekap aktif.
+ */
+export async function fetchAttendanceRecordForDate(employeeId, attendanceDate) {
+  const client = assertClient();
+  const buildQuery = (columns) =>
+    client
+      .from('attendance_records')
+      .select(columns)
+      .eq('employee_id', employeeId)
+      .eq('attendance_date', attendanceDate)
+      .maybeSingle();
+
+  let { data, error } = await buildQuery(ATTENDANCE_COLUMNS);
+  if (error && isMissingTelemetryColumnsError(error)) {
+    const retry = await buildQuery(LEGACY_ATTENDANCE_COLUMNS);
+    data = retry.data;
+    error = retry.error;
+  }
+  if (error) throw error;
+  return data ? mapAttendanceFromDb(data) : null;
 }
 
 export async function upsertAttendanceRecordToDb(record) {
@@ -576,9 +624,9 @@ export async function upsertAttendanceRecordToDb(record) {
     employee_name: record.employeeName,
     attendance_date: record.date,
     status: record.status,
-    // Status non-kehadiran (Izin/Sakit/Cuti/Tidak Hadir) tidak punya jam masuk.
+    // Status non-kehadiran (Izin/Sakit/Cuti/Tidak Hadir/OFF) tidak punya jam masuk/keluar.
     check_in_time: isAttendanceStatus ? (record.checkInTime ?? (record.time || null)) : null,
-    check_out_time: record.checkOutTime ?? null,
+    check_out_time: isAttendanceStatus ? (record.checkOutTime ?? null) : null,
     office_id: record.officeId || null,
     office_name: record.office || '',
     shift_code: record.shiftId || null,
@@ -1035,16 +1083,9 @@ export async function changeOwnPasswordInDb({
   });
 
   if (error) {
-    let serverMessage;
-    try {
-      const errorBody = await error.context?.json?.();
-      serverMessage = errorBody?.error || '';
-    } catch {
-      serverMessage = '';
-    }
-
+    const serverMessage = await extractEdgeFunctionErrorMessage(error);
     if (serverMessage) {
-      throw new Error(serverMessage);
+      throwUserFacingError(serverMessage);
     }
 
     throw new Error(
@@ -1186,6 +1227,13 @@ function buildRealtimeEvent(payload, mapper) {
   };
 }
 
+let realtimeChannelSeq = 0;
+
+function nextRealtimeChannelName(prefix) {
+  realtimeChannelSeq += 1;
+  return `${prefix}-${Date.now()}-${realtimeChannelSeq}`;
+}
+
 export function subscribeToWorkspaceChanges({
   onEmployeesChange,
   onAttendanceChange,
@@ -1196,7 +1244,7 @@ export function subscribeToWorkspaceChanges({
 }) {
   const client = assertClient();
   const channel = client
-    .channel('gsu-absensi-realtime')
+    .channel(nextRealtimeChannelName('gsu-absensi-realtime'))
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'employees' },
@@ -1223,6 +1271,41 @@ export function subscribeToWorkspaceChanges({
       { event: '*', schema: 'public', table: 'password_change_requests' },
       (payload) =>
         onPasswordRequestsChange?.(buildRealtimeEvent(payload, mapPasswordChangeRequestFromDb))
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'late_checkin_requests' },
+      (payload) =>
+        onLateRequestsChange?.(buildRealtimeEvent(payload, mapLateCheckinRequestFromDb))
+    )
+    .subscribe();
+
+  return () => {
+    client.removeChannel(channel);
+  };
+}
+
+/**
+ * Langganan realtime ringan khusus halaman /absen (tanpa tabel persetujuan yang
+ * tidak relevan). RLS membatasi event ke data milik karyawan yang login.
+ */
+export function subscribeToAbsenChanges({
+  onEmployeesChange,
+  onAttendanceChange,
+  onLateRequestsChange,
+} = {}) {
+  const client = assertClient();
+  const channel = client
+    .channel(nextRealtimeChannelName('gsu-absen-realtime'))
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'employees' },
+      (payload) => onEmployeesChange?.(buildRealtimeEvent(payload, mapEmployeeFromDb))
+    )
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'attendance_records' },
+      (payload) => onAttendanceChange?.(buildRealtimeEvent(payload, mapAttendanceFromDb))
     )
     .on(
       'postgres_changes',

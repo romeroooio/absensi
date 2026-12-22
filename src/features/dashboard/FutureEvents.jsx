@@ -4,9 +4,13 @@ import { countDurationDays, formatShortDateId } from '../../services/attendanceS
 
 export default function FutureEvents({ requests = [], onOpenApprovals }) {
   const safeRequests = Array.isArray(requests) ? requests : [];
-  const sortedRequests = [...safeRequests].sort((a, b) =>
-    String(a.startDate || '').localeCompare(String(b.startDate || ''))
-  );
+  const statusRank = { Menunggu: 0, Disetujui: 1, Ditolak: 2 };
+  const sortedRequests = [...safeRequests].sort((a, b) => {
+    const rankDiff =
+      (statusRank[a.status] ?? 3) - (statusRank[b.status] ?? 3);
+    if (rankDiff !== 0) return rankDiff;
+    return String(b.startDate || '').localeCompare(String(a.startDate || ''));
+  });
 
   return (
     <section className="panel scroll-panel" aria-label="Status Cuti & Izin">

@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { CloseIcon } from './Icons.jsx';
 
 let openModalCount = 0;
@@ -154,8 +155,12 @@ export default function Modal({
   useEffect(() => {
     if (!isOpen || typeof document === 'undefined') return undefined;
 
+    const rootEl = document.getElementById('root');
     if (openModalCount === 0) {
       lockBodyScroll();
+      // Aplikasi di belakang modal tidak boleh menerima fokus/klik; modal
+      // dirender lewat portal di document.body sehingga tetap interaktif.
+      rootEl?.setAttribute('inert', '');
     }
     openModalCount += 1;
 
@@ -163,6 +168,7 @@ export default function Modal({
       openModalCount = Math.max(0, openModalCount - 1);
       if (openModalCount === 0) {
         unlockBodyScroll();
+        document.getElementById('root')?.removeAttribute('inert');
       }
     };
   }, [isOpen]);
@@ -197,9 +203,9 @@ export default function Modal({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
+  return createPortal(
     <div
       className="modal-backdrop"
       role="dialog"
@@ -237,8 +243,13 @@ export default function Modal({
             </div>
           </div>
         )}
-        {footer && <div className="modal-footer">{footer}</div>}
+        {footer && (
+          <div className="modal-footer">
+            {typeof footer === 'function' ? footer({ requestClose, onClose }) : footer}
+          </div>
+        )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

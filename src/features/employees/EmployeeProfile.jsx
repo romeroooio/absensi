@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import DefaultAvatar from '../../components/common/DefaultAvatar.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { ChevronLeftIcon, PlusIcon } from '../../components/common/Icons.jsx';
@@ -39,14 +39,23 @@ export default function EmployeeProfile({
   const periodCfg =
     periodOptions.find((p) => p.value === selectedPeriod) || periodOptions[0];
   const [periodError, setPeriodError] = useState('');
+  const [isPeriodLoading, setIsPeriodLoading] = useState(false);
+  const periodRequestIdRef = useRef(0);
 
   const loadPeriod = useCallback(async () => {
     if (!onEnsurePeriodLoaded) return;
+    const requestId = periodRequestIdRef.current + 1;
+    periodRequestIdRef.current = requestId;
+    setIsPeriodLoading(true);
     try {
       await onEnsurePeriodLoaded(periodCfg.startIso);
-      setPeriodError('');
+      if (requestId === periodRequestIdRef.current) setPeriodError('');
     } catch {
-      setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+      if (requestId === periodRequestIdRef.current) {
+        setPeriodError('Periode absensi belum dapat dimuat. Periksa koneksi lalu coba lagi.');
+      }
+    } finally {
+      if (requestId === periodRequestIdRef.current) setIsPeriodLoading(false);
     }
   }, [periodCfg.startIso, onEnsurePeriodLoaded]);
 
@@ -80,7 +89,13 @@ export default function EmployeeProfile({
     requests,
     attendanceRecords
   );
-  const employeeRequests = requests.filter((r) => r.employeeId === employee.id);
+  const employeeRequests = useMemo(
+    () =>
+      requests
+        .filter((r) => r.employeeId === employee.id)
+        .sort((a, b) => String(b.startDate || '').localeCompare(String(a.startDate || ''))),
+    [requests, employee.id]
+  );
   const selectedDay = summary.calendarDays.find((item) => item.iso === selectedDayIso) || null;
 
   return (
@@ -146,6 +161,12 @@ export default function EmployeeProfile({
           )}
         </div>
       </div>
+
+      {isPeriodLoading && (
+        <p className="absen-skeleton-caption" role="status" aria-live="polite">
+          Memuat periode absensi...
+        </p>
+      )}
 
       {periodError && (
         <div className="field-error" role="alert" style={{ marginBottom: '12px' }}>

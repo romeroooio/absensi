@@ -28,6 +28,7 @@ import {
   saveEmployeeToDb,
   signInWithPassword,
   signOut,
+  subscribeToAbsenChanges,
   subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
   upsertAttendanceRecordToDb,
@@ -168,6 +169,7 @@ export default function App() {
   const loadingAttendancePeriodsRef = useRef(new Map());
   const attendanceRecordsRef = useRef([]);
   const officesLoadedAuthModeRef = useRef(null);
+  const authSubmittingRef = useRef(false);
 
   const [offices, setOffices] = useState(OFFICE_LIST);
   const [officeShifts, setOfficeShifts] = useState([]);
@@ -195,7 +197,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return undefined;
-    const timer = setTimeout(() => setToast(null), 3600);
+    const timer = setTimeout(() => setToast(null), toast.variant === 'error' ? 6000 : 3600);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -527,8 +529,47 @@ export default function App() {
       });
 
     if (isAbsenRoute) {
+      const unsubscribeAbsen = subscribeToAbsenChanges({
+        onEmployeesChange: (event) => {
+          const profile = userProfileRef.current;
+          if (!profile) return;
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setEmployees((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            if (!belongsToScopedEmployee(profile, event.record, 'id')) return;
+            setEmployees((prev) => upsertEmployeeRow(prev, event.record));
+          }
+        },
+        onAttendanceChange: (event) => {
+          const profile = userProfileRef.current;
+          if (!profile) return;
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setAttendanceRecords((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            if (!belongsToScopedEmployee(profile, event.record, 'employeeId')) return;
+            setAttendanceRecords((prev) => upsertAttendanceRow(prev, event.record));
+          }
+        },
+        onLateRequestsChange: (event) => {
+          const profile = userProfileRef.current;
+          if (!profile) return;
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setLateRequests((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            if (!belongsToScopedEmployee(profile, event.record, 'employeeId')) return;
+            setLateRequests((prev) => upsertByIdSortedDesc(prev, event.record));
+          }
+        },
+      });
       return () => {
         active = false;
+        unsubscribeAbsen();
       };
     }
 
@@ -717,19 +758,32 @@ export default function App() {
   }, [session]);
 
   const handleLogin = async ({ email, password }) => {
+    if (authSubmittingRef.current) return;
+    authSubmittingRef.current = true;
     setAuthSubmitting(true);
     setAuthError('');
     try {
-      await signInWithPassword(email, password);
+      const normalizedEmail = String(email || '').trim().toLowerCase();
+      await signInWithPassword(normalizedEmail, password);
       setActivePage('dashboard');
     } catch (err) {
       setAuthError(mapUserError(err, 'Email atau password tidak cocok. Periksa kembali lalu coba lagi.'));
     } finally {
+      authSubmittingRef.current = false;
       setAuthSubmitting(false);
     }
   };
 
   const handleRetryAbsenLoad = useCallback(() => {
+    // Muat ulang katalog kantor/shift juga (berguna bila mode anon/gagal jaringan
+    // membuat kantor QR belum dikenali), lalu picu muat ulang profil & data absen.
+    fetchOfficesAndShifts()
+      .then(({ offices: dbOffices, shifts: dbShifts, authMode }) => {
+        if (dbOffices.length > 0) setOffices(dbOffices);
+        setOfficeShifts(dbShifts);
+        officesLoadedAuthModeRef.current = authMode;
+      })
+      .catch(() => {});
     setProfileRetryToken((n) => n + 1);
   }, []);
 
@@ -1040,16 +1094,9 @@ export default function App() {
       setOffices((prev) =>
         prev.map((item) => (item.id === updated.id ? { ...item, ...updated } : item))
       );
-      if (updated.radiusMeters) {
-        showToast(`Lokasi GPS ${updated.name} (${updated.radiusMeters} m) disimpan.`);
-      } else {
-        showToast(`Radius GPS untuk ${updated.name} dinonaktifkan.`);
-      }
       return updated;
     } catch (err) {
-      const mapped = toMappedError(err, 'Gagal menyimpan lokasi kantor. Coba lagi.');
-      showToast(mapped.message, 'error');
-      throw mapped;
+      throw toMappedError(err, 'Gagal menyimpan lokasi kantor. Coba lagi.');
     }
   };
 
@@ -1162,6 +1209,7 @@ export default function App() {
         onSignOut={handleSignOut}
         dataError={dataError}
         onRetryLoad={handleRetryAbsenLoad}
+        isOnline={isOnline}
       />
     );
   }
@@ -1492,7 +1540,15 @@ export default function App() {
           aria-live="polite"
         >
           {toast.variant === 'error' ? <WarningIcon /> : <CheckCircleIcon />}
-          <span>{toast.message}</span>
+          <span className="toast-message">{toast.message}</span>
+          <button
+            type="button"
+            className="toast-dismiss"
+            onClick={() => setToast(null)}
+            aria-label="Tutup notifikasi"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
         </div>
       )}
     </AppShell>

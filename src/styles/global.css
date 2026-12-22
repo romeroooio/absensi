@@ -299,6 +299,8 @@ p {
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  max-width: 280px;
   padding: 4px 12px 4px 4px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--border-subtle);
@@ -330,6 +332,16 @@ p {
   display: flex;
   flex-direction: column;
   line-height: 1.2;
+  min-width: 0;
+}
+
+.user-chip-text strong,
+.user-chip-text span {
+  display: block;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .user-chip-text strong {
@@ -585,6 +597,12 @@ p {
 
 .kpi-fraction {
   font-size: 15px;
+  color: var(--text-muted);
+}
+
+.kpi-unit {
+  font-size: 14px;
+  font-weight: 600;
   color: var(--text-muted);
 }
 
@@ -2588,10 +2606,11 @@ p {
   position: fixed;
   bottom: max(24px, env(safe-area-inset-bottom));
   right: 24px;
-  z-index: 60;
+  z-index: 70;
+  max-width: min(420px, calc(100vw - 32px));
   background: #18202c;
   color: #ffffff;
-  padding: 12px 18px;
+  padding: 12px 10px 12px 16px;
   border-radius: var(--radius-md);
   box-shadow: var(--shadow-modal);
   font-size: 13px;
@@ -2600,6 +2619,40 @@ p {
   align-items: center;
   gap: 8px;
   animation: toastSlideIn 210ms var(--ease-smooth);
+}
+
+.toast-message {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+}
+
+.toast-dismiss {
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.toast-dismiss:hover,
+.toast-dismiss:focus-visible {
+  opacity: 1;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.toast--error .toast-dismiss:hover,
+.toast--error .toast-dismiss:focus-visible {
+  background: rgba(185, 28, 28, 0.1);
 }
 
 .toast--error {
@@ -2631,6 +2684,7 @@ p {
 /* In-app WebView notice for /absen (e.g. Instagram / WhatsApp browser) */
 .inapp-browser-banner {
   display: flex;
+  flex-direction: column;
   align-items: flex-start;
   gap: 10px;
   width: 100%;
@@ -2644,9 +2698,19 @@ p {
   line-height: 1.5;
 }
 
+.inapp-copy-btn {
+  min-height: 44px;
+}
+
 .inapp-browser-banner svg {
   flex-shrink: 0;
   margin-top: 2px;
+}
+
+.absen-offline-banner {
+  border: 1px solid var(--status-pending-border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
 }
 
 .empty-state {
@@ -4860,5 +4924,141 @@ html:has(.absen-shell) {
   .kpi-card,
   .absen-card {
     box-shadow: none;
+  }
+}
+
+/* Employee-facing polish: wrap long names/emails, keep mobile actions reachable. */
+.profile-info-list strong,
+.profile-intro strong,
+.profile-request-reason,
+.event-item-info strong,
+.event-item-info span,
+.panel-header p {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 560px) {
+  .page-header {
+    align-items: flex-start;
+  }
+
+  .page-header-actions {
+    width: 100%;
+  }
+
+  .page-header-actions > .btn,
+  .page-header-actions > .select-control {
+    flex: 1 1 160px;
+    min-height: 44px;
+    justify-content: center;
+  }
+
+  .kpi-grid {
+    gap: 10px;
+  }
+
+  .kpi-card {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .kpi-card > div:first-child {
+    min-width: 0;
+  }
+
+  .kpi-value {
+    font-size: 22px;
+  }
+
+  .kpi-icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .profile-request-head {
+    flex-wrap: wrap;
+  }
+
+  .calendar-mobile-legend {
+    row-gap: 10px;
+  }
+}
+
+/* KPI dua kolom hanya untuk layar >=420px; di bawahnya tetap satu kolom
+   agar badge status yang nowrap tidak overflow di HP 320–390px. */
+@media (min-width: 420px) and (max-width: 560px) {
+  .kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* HR-facing polish: touch-friendly matrix editing, mobile menu, and long topbar names. */
+@media (max-width: 768px) {
+  .topbar-meta .user-chip {
+    max-width: calc(100% - 56px);
+  }
+
+  .topbar-meta .user-chip-text strong,
+  .topbar-meta .user-chip-text span {
+    max-width: 160px;
+  }
+
+  .matrix-mobile-status-btn,
+  .matrix-mobile-office-btn,
+  .matrix-mobile-chip {
+    min-height: 44px;
+  }
+
+  .matrix-mobile-office-option {
+    min-height: 44px;
+  }
+
+  .matrix-cell-menu {
+    width: min(280px, calc(100vw - 24px));
+    padding: 8px;
+    max-height: min(70vh, 520px);
+    overflow-y: auto;
+  }
+
+  .matrix-cell-menu-header strong {
+    font-size: 13.5px;
+  }
+
+  .matrix-cell-menu-item {
+    min-height: 44px;
+    padding: 10px 10px;
+    font-size: 13.5px;
+  }
+
+  .approvals-table-wrap .data-table td .btn {
+    min-height: 44px;
+  }
+}
+
+@media (pointer: coarse) {
+  .matrix-cell-menu-item,
+  .toast-dismiss,
+  .modal-close {
+    min-height: 44px;
+  }
+
+  .toast-dismiss,
+  .modal-close {
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .matrix-mobile-group-label {
+    margin: 2px 0 0;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-muted);
+  }
+
+  .matrix-mobile-list--muted .matrix-mobile-row {
+    background: var(--bg-shell);
   }
 }
