@@ -1003,7 +1003,9 @@ begin
       raise exception 'ALREADY_CHECKED_OUT: Check-out hari ini sudah tercatat sebelumnya.';
     end if;
 
-    if v_existing.office_id is distinct from v_office_id then
+    -- Toleransi baris manual lama: office_id NULL pada record manual HR lama
+    -- diterima dengan memakai kantor QR (geofence v_office_id sudah terverifikasi di atas).
+    if v_existing.office_id is not null and v_existing.office_id is distinct from v_office_id then
       raise exception 'OFFICE_MISMATCH: Anda sudah check-in hari ini di %. Check-out tidak dapat dilakukan dari kantor %.',
         coalesce(nullif(v_existing.office_name, ''), nullif(v_existing.office_id, ''), 'kantor lain'),
         v_office.name;
@@ -1016,7 +1018,7 @@ begin
 
     select * into v_shift
     from public.office_shifts
-    where office_id = v_existing.office_id
+    where office_id = coalesce(v_existing.office_id, v_office_id)
       and shift_code = v_shift_code;
     if not found then
       raise exception 'SHIFT_INVALID: Jadwal shift untuk data check-in ini tidak ditemukan.';

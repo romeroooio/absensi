@@ -21,6 +21,8 @@ export default function DashboardPage({
   employees,
   attendanceRecords,
   requests,
+  offices = [],
+  officeShifts = [],
   hasDataError = false,
   onSaveAttendance,
   onDeleteAttendance,
@@ -31,6 +33,11 @@ export default function DashboardPage({
     getRecapPeriodStartIso(todayIso)
   );
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
+  const [recordModalPrefill, setRecordModalPrefill] = useState({
+    employeeId: '',
+    date: '',
+    status: 'Hadir',
+  });
   const [periodError, setPeriodError] = useState('');
   const [isPeriodLoading, setIsPeriodLoading] = useState(false);
 
@@ -95,7 +102,10 @@ export default function DashboardPage({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setIsAttendanceModalOpen(true)}
+            onClick={() => {
+              setRecordModalPrefill({ employeeId: '', date: '', status: 'Hadir' });
+              setIsAttendanceModalOpen(true);
+            }}
           >
             <PlusIcon />
             <span>Catat Absensi</span>
@@ -181,6 +191,10 @@ export default function DashboardPage({
         canEditCells
         onQuickUpdateAttendance={onSaveAttendance}
         onQuickDeleteAttendance={onDeleteAttendance}
+        onRequestManualRecord={(employeeId, date, status) => {
+          setRecordModalPrefill({ employeeId, date, status: status || 'Hadir' });
+          setIsAttendanceModalOpen(true);
+        }}
       />
 
       {isAttendanceModalOpen && (
@@ -189,6 +203,11 @@ export default function DashboardPage({
           onClose={() => setIsAttendanceModalOpen(false)}
           employees={employees}
           attendanceRecords={attendanceRecords}
+          offices={offices}
+          officeShifts={officeShifts}
+          defaultEmployeeId={recordModalPrefill.employeeId}
+          defaultDate={recordModalPrefill.date || null}
+          defaultStatus={recordModalPrefill.status}
           onSaveAttendance={async (record) => {
             await onSaveAttendance(record);
             setIsAttendanceModalOpen(false);

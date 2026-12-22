@@ -36,7 +36,7 @@ export function resolveMobileSelectedIso(days, todayIso) {
   return days.some((day) => day?.iso === todayIso) ? todayIso : days[0].iso;
 }
 
-const MATRIX_QUICK_STATUS_OPTIONS = [
+export const MATRIX_QUICK_STATUS_OPTIONS = [
   { id: 'pagi', status: 'Hadir', shiftId: 'pagi', shiftLabel: 'Pagi', code: 'present', label: 'Pagi' },
   { id: 'sore', status: 'Hadir', shiftId: 'sore', shiftLabel: 'Sore', code: 'present', label: 'Sore' },
   {
@@ -47,7 +47,30 @@ const MATRIX_QUICK_STATUS_OPTIONS = [
     code: 'present',
     label: 'Pagi dan Sore',
   },
-  { id: 'terlambat', status: 'Terlambat', shiftId: null, shiftLabel: null, code: 'late', label: 'Terlambat' },
+  {
+    id: 'terlambat-pagi',
+    status: 'Terlambat',
+    shiftId: 'pagi',
+    shiftLabel: 'Pagi',
+    code: 'late',
+    label: 'Terlambat · Pagi',
+  },
+  {
+    id: 'terlambat-sore',
+    status: 'Terlambat',
+    shiftId: 'sore',
+    shiftLabel: 'Sore',
+    code: 'late',
+    label: 'Terlambat · Sore',
+  },
+  {
+    id: 'terlambat-pagi-sore',
+    status: 'Terlambat',
+    shiftId: 'pagi-sore',
+    shiftLabel: 'Pagi dan Sore',
+    code: 'late',
+    label: 'Terlambat · Pagi dan Sore',
+  },
   { id: 'off', status: 'OFF', shiftId: null, shiftLabel: null, code: 'off', label: 'OFF' },
   { id: 'cuti', status: 'Cuti', shiftId: null, shiftLabel: null, code: 'leave', label: 'Cuti' },
   { id: 'sakit', status: 'Sakit', shiftId: null, shiftLabel: null, code: 'sick', label: 'Sakit' },
@@ -60,6 +83,16 @@ const MATRIX_QUICK_STATUS_OPTIONS = [
     label: 'Tidak Hadir',
   },
 ];
+
+export function resolveQuickShiftSelection(option, record) {
+  if (!option || (option.status !== 'Hadir' && option.status !== 'Terlambat')) {
+    return { shiftId: null, shiftLabel: '' };
+  }
+  return {
+    shiftId: option.shiftId || record?.shiftId || null,
+    shiftLabel: option.shiftLabel || record?.shiftLabel || '',
+  };
+}
 
 function getCurrentWitaHHMM() {
   const { hour, minute } = getWitaParts(new Date());
@@ -356,6 +389,7 @@ export default function AttendanceMatrix({
   canEditCells = false,
   onQuickUpdateAttendance,
   onQuickDeleteAttendance,
+  onRequestManualRecord,
 }) {
   const days = useMemo(() => getRecapPeriodDays(periodStartDate), [periodStartDate]);
   const firstDay = days[0] || { iso: todayIso };
@@ -464,7 +498,7 @@ export default function AttendanceMatrix({
     const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
     const isCompactViewport = viewportW <= 768;
     const menuWidth = isCompactViewport ? Math.min(280, viewportW - 24) : 196;
-    const estimatedHeight = isCompactViewport ? 500 : 390;
+    const estimatedHeight = isCompactViewport ? 570 : 465;
     const openUpward =
       rect.bottom + estimatedHeight > viewportH && rect.top > estimatedHeight;
     const top = openUpward
@@ -489,6 +523,16 @@ export default function AttendanceMatrix({
     const resolvedOfficeId = record?.officeId || emp?.officeId || null;
     const resolvedOfficeName =
       record?.office || OFFICE_NAME_BY_ID.get(resolvedOfficeId) || '';
+    const quickShift = resolveQuickShiftSelection(option, record);
+
+    // Tanpa kantor yang bisa diturunkan, jangan simpan baris manual dengan
+    // office_id null (check-out QR akan terblokir); arahkan HR ke modal
+    // pencatatan manual yang sudah terisi karyawan/tanggal/status ini.
+    if (isAttendanceStatus && !resolvedOfficeId && onRequestManualRecord) {
+      setOpenCellMenu(null);
+      onRequestManualRecord(emp.id, iso, option.status);
+      return;
+    }
 
     const payload = isAttendanceStatus
       ? {
@@ -502,8 +546,8 @@ export default function AttendanceMatrix({
           checkOutTime: record?.checkOutTime ?? null,
           officeId: resolvedOfficeId,
           office: resolvedOfficeName,
-          shiftId: option.status === 'Hadir' ? option.shiftId : (record?.shiftId || null),
-          shiftLabel: option.status === 'Hadir' ? option.shiftLabel : (record?.shiftLabel || ''),
+          shiftId: quickShift.shiftId,
+          shiftLabel: quickShift.shiftLabel,
           note: record?.note || '',
           source: 'manual',
         }
@@ -1247,7 +1291,11 @@ export default function AttendanceMatrix({
                 option.status === 'Hadir'
                   ? openCellMenu.record?.status === 'Hadir' &&
                     getPresentShiftLabel(openCellMenu.record) === option.label
-                  : openCellMenu.record?.status === option.status;
+                  : option.status === 'Terlambat'
+                    ? openCellMenu.record?.status === 'Terlambat' &&
+                      (openCellMenu.record?.shiftId === option.shiftId ||
+                        getPresentShiftLabel(openCellMenu.record) === option.shiftLabel)
+                    : openCellMenu.record?.status === option.status;
               const isBusy =
                 savingCellKey === `${openCellMenu.emp.id}|${openCellMenu.iso}`;
               return (
