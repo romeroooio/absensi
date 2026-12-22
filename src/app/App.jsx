@@ -1423,6 +1423,8 @@ export default function App() {
                     employees={employees}
                     attendanceRecords={attendanceRecords}
                     requests={requests}
+                    offices={offices}
+                    officeShifts={officeShifts}
                     hasDataError={Boolean(dataError)}
                     onSaveAttendance={handleSaveAttendance}
                     onDeleteAttendance={handleDeleteAttendance}
