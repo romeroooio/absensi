@@ -3,3 +3,15 @@ dist/
 .env
 .env.*
 !.env.example
+*.dump
+*.sql.gz
+*.pem
+*.key
+.vercel/
+coverage/
+.idea/
+.DS_Store
+.claude/
+.codex/
+.commandcode/
+.opencode/

@@ -1921,6 +1921,8 @@ p {
 .kind-tabs {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 4px;
   padding: 4px;
   border-radius: var(--radius-md);
@@ -2932,15 +2934,31 @@ p {
     flex: 1 1 180px;
   }
 
-  .tabs-bar,
-  .kind-tabs {
+  .tabs-bar {
     width: 100%;
   }
 
-  .tab-btn,
-  .kind-tab {
+  .tab-btn {
     flex: 1 1 auto;
     justify-content: center;
+  }
+
+  .kind-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px;
+  }
+
+  .kind-tab {
+    width: 100%;
+    min-width: 0;
+    height: auto;
+    padding: 8px 10px;
+    justify-content: center;
+    text-align: center;
+    white-space: normal;
+    line-height: 1.25;
   }
 
   .approvals-filter-group {
