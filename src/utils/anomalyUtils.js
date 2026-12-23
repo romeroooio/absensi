@@ -6,7 +6,7 @@
 export const ANOMALY_DEFINITIONS = Object.freeze({
   SHARED_DEVICE_SAME_DAY: Object.freeze({
     code: 'SHARED_DEVICE_SAME_DAY',
-    label: 'Titip Absen / Perangkat Sama',
+    label: 'Perangkat Sama · Lebih dari 1 Karyawan',
     severity: 'high',
     description:
       'Perangkat yang sama dipakai untuk check-in oleh lebih dari satu karyawan pada hari yang sama.',
@@ -14,7 +14,7 @@ export const ANOMALY_DEFINITIONS = Object.freeze({
   }),
   IDENTICAL_COORDS: Object.freeze({
     code: 'IDENTICAL_COORDS',
-    label: 'Indikasi Fake GPS',
+    label: 'Koordinat Check-in & Check-out Identik',
     severity: 'medium',
     description: 'Koordinat check-out persis sama dengan koordinat check-in.',
     guidance: 'Periksa riwayat lokasi pada hari itu dan konfirmasi kehadiran karyawan terkait.',

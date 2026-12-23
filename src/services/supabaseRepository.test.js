@@ -641,19 +641,23 @@ describe('late check-in requests', () => {
     created_at: '2026-12-19T00:45:00Z',
   };
 
-  it('returns the existing pending request instead of inserting a duplicate', async () => {
-    const queries = [];
-    queryHandler = (query) => {
-      queries.push(query);
-      return { data: existingLate, error: null };
-    };
+  it('submits through submit_late_checkin_request RPC with trimmed inputs and maps the row', async () => {
+    mocks.rpc.mockResolvedValue({ data: existingLate, error: null });
     const result = await createLateCheckinRequestInDb({
-      userId: 'user-1',
-      employeeId: 'emp-1',
-      employeeName: 'Budi',
-      attendanceDate: '2026-12-19',
-      reason: 'Macet',
+      userId: 'user-spoofed',
+      employeeId: 'emp-spoofed',
+      attendanceDate: '2099-01-01',
+      officeId: ' sanur ',
+      shiftCode: 'pagi',
+      reason: '  Macet parah di jalan  ',
     });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith('submit_late_checkin_request', {
+      p_office_id: 'sanur',
+      p_shift_code: 'pagi',
+      p_reason: 'Macet parah di jalan',
+    });
+    expect(mocks.from).not.toHaveBeenCalled();
     expect(result).toMatchObject({
       id: 'late-1',
       kind: 'late',
@@ -661,65 +665,92 @@ describe('late check-in requests', () => {
       attendanceDate: '2026-12-19',
       startDate: '2026-12-19',
       endDate: '2026-12-19',
-    });
-    expect(queries).toHaveLength(1);
-    expect(queries[0].operations.some((op) => op.method === 'insert')).toBe(false);
-  });
-
-  it('inserts a new pending request when none exists', async () => {
-    let call = 0;
-    let insertQuery = null;
-    queryHandler = (query) => {
-      call += 1;
-      if (call === 1) return { data: null, error: null };
-      insertQuery = query;
-      return { data: existingLate, error: null };
-    };
-    const result = await createLateCheckinRequestInDb({
-      userId: 'user-1',
-      employeeId: 'emp-1',
-      employeeName: 'Budi',
-      division: 'Operasional',
-      attendanceDate: '2026-12-19',
-      officeId: 'sanur',
       officeName: 'Sanur',
-      shiftCode: 'pagi',
-      shiftLabel: 'Pagi',
       requestedTime: '08:45',
-      reason: 'Macet',
-    });
-    expect(result.id).toBe('late-1');
-    expect(opArgs(insertQuery, 'insert')[0]).toMatchObject({
-      user_id: 'user-1',
-      employee_id: 'emp-1',
-      attendance_date: '2026-12-19',
-      office_id: 'sanur',
-      shift_code: 'pagi',
-      requested_time: '08:45',
       status: 'Menunggu',
     });
   });
 
-  it('maps duplicate 23505 to a clear pending message', async () => {
-    let call = 0;
-    queryHandler = () => {
-      call += 1;
-      if (call === 1) return { data: null, error: null };
-      return {
-        data: null,
-        error: { code: '23505', message: 'duplicate key value violates unique constraint' },
-      };
-    };
-    await expect(
-      createLateCheckinRequestInDb({ employeeId: 'emp-1', attendanceDate: '2026-12-19' })
-    ).rejects.toThrow('Sudah ada pengajuan izin terlambat yang masih Menunggu');
+  it('returns the existing Menunggu row from the server without any direct table write', async () => {
+    mocks.rpc.mockResolvedValue({ data: existingLate, error: null });
+    const first = await createLateCheckinRequestInDb({
+      officeId: 'sanur',
+      shiftCode: 'pagi',
+      reason: 'Macet',
+    });
+    const second = await createLateCheckinRequestInDb({
+      officeId: 'sanur',
+      shiftCode: 'pagi',
+      reason: 'Macet',
+    });
+    expect(first.id).toBe('late-1');
+    expect(second.id).toBe('late-1');
+    expect(mocks.rpc).toHaveBeenCalledTimes(2);
+    expect(mocks.from).not.toHaveBeenCalled();
   });
 
-  it('maps missing schema on check and insert to service-not-ready', async () => {
-    queryHandler = () => ({ data: null, error: { code: '42P01', message: 'relation does not exist' } });
+  it('maps RPC app error prefixes to coded errors for errorMessages', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: 'P0001',
+        message: 'LATE_REQUEST_NOT_ALLOWED: Jendela check-in QR masih terbuka hingga pukul 08:30.',
+      },
+    });
     await expect(
-      createLateCheckinRequestInDb({ employeeId: 'emp-1', attendanceDate: '2026-12-19' })
-    ).rejects.toThrow('Layanan izin terlambat belum siap. Hubungi Manajer/HR.');
+      createLateCheckinRequestInDb({ officeId: 'sanur', shiftCode: 'pagi', reason: 'Macet' })
+    ).rejects.toMatchObject({ code: 'LATE_REQUEST_NOT_ALLOWED' });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: 'P0001',
+        message: 'LEAVE_OVERLAP: Anda memiliki pengajuan Cuti yang masih aktif untuk hari ini.',
+      },
+    });
+    await expect(
+      createLateCheckinRequestInDb({ officeId: 'sanur', shiftCode: 'pagi', reason: 'Macet' })
+    ).rejects.toMatchObject({ code: 'LEAVE_OVERLAP' });
+  });
+
+  it('maps a missing submit_late_checkin_request function to service-not-ready', async () => {
+    mocks.rpc.mockResolvedValue({
+      data: null,
+      error: {
+        code: 'PGRST202',
+        message: 'Could not find the function public.submit_late_checkin_request in the schema cache',
+      },
+    });
+    await expect(
+      createLateCheckinRequestInDb({ officeId: 'sanur', shiftCode: 'pagi', reason: 'Macet' })
+    ).rejects.toMatchObject({
+      message: 'Layanan izin terlambat belum siap. Hubungi Manajer/HR.',
+      userFacing: true,
+    });
+  });
+
+  it('validates office, shift, and reason before calling the RPC', async () => {
+    await expect(
+      createLateCheckinRequestInDb({ shiftCode: 'pagi', reason: 'Macet' })
+    ).rejects.toMatchObject({ userFacing: true });
+    await expect(
+      createLateCheckinRequestInDb({ officeId: 'sanur', shiftCode: 'pagi', reason: ' x ' })
+    ).rejects.toThrow('minimal 5 karakter');
+    await expect(
+      createLateCheckinRequestInDb({
+        officeId: 'sanur',
+        shiftCode: 'pagi',
+        reason: 'a'.repeat(501),
+      })
+    ).rejects.toThrow('maksimal 500 karakter');
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid RPC response payload', async () => {
+    mocks.rpc.mockResolvedValue({ data: null, error: null });
+    await expect(
+      createLateCheckinRequestInDb({ officeId: 'sanur', shiftCode: 'pagi', reason: 'Macet' })
+    ).rejects.toThrow('Respons izin terlambat dari server tidak valid.');
   });
 
   it('maps decide_late_checkin_request responses and errors', async () => {
@@ -750,6 +781,17 @@ describe('late check-in requests', () => {
     await expect(
       decideLateCheckinRequestInDb({ requestId: 'late-1', nextStatus: 'Ditolak' })
     ).rejects.toMatchObject({ code: 'REQUEST_ALREADY_DECIDED' });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: {
+        code: 'P0001',
+        message: 'ATTENDANCE_DATE_FUTURE: Pengajuan izin terlambat untuk tanggal yang akan datang tidak dapat disetujui.',
+      },
+    });
+    await expect(
+      decideLateCheckinRequestInDb({ requestId: 'late-1', nextStatus: 'Disetujui' })
+    ).rejects.toMatchObject({ code: 'ATTENDANCE_DATE_FUTURE' });
   });
 
   it('rejects invalid decide_late_checkin_request payloads', async () => {

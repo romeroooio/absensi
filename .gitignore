@@ -15,3 +15,6 @@ coverage/
 .codex/
 .commandcode/
 .opencode/
+
+# Local marathon QA artifacts (never commit)
+_marathon/

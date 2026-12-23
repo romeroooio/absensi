@@ -113,6 +113,18 @@ p {
   font-variant-numeric: tabular-nums;
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* Topbar */
 .topbar {
   background: var(--bg-surface);
@@ -1345,6 +1357,8 @@ p {
 
 .matrix-mobile-status-btn {
   padding: 0;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
   background: transparent;
   color: inherit;
@@ -3058,6 +3072,7 @@ p {
   }
 
   .matrix-mobile-chip {
+    position: relative;
     flex: 0 0 46px;
     display: flex;
     flex-direction: column;
@@ -3095,11 +3110,11 @@ p {
   }
 
   .matrix-mobile-chip-day {
-    font-size: 9.5px;
+    font-size: 10px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.05em;
-    opacity: 0.78;
+    opacity: 1;
     line-height: 1;
   }
 
@@ -3607,13 +3622,19 @@ p {
   }
 
   .calendar-grid {
-    gap: 6px;
+    gap: 4px;
+    grid-template-columns: repeat(7, minmax(44px, 1fr));
+    overflow-x: auto;
+    padding-bottom: 4px;
+    scrollbar-width: thin;
+    -webkit-overflow-scrolling: touch;
   }
 
   .calendar-day {
-    aspect-ratio: 1;
-    min-height: 40px;
-    padding: 4px;
+    aspect-ratio: auto;
+    min-height: 44px;
+    min-width: 44px;
+    padding: 4px 2px;
     gap: 2px;
     border-radius: 10px;
   }
@@ -3672,7 +3693,7 @@ p {
   }
 
   .matrix-mobile-chip {
-    flex: 0 0 44px;
+    flex: 0 0 46px;
     padding: 6px 3px;
   }
 
@@ -5078,5 +5099,13 @@ html:has(.absen-shell) {
 
   .matrix-mobile-list--muted .matrix-mobile-row {
     background: var(--bg-shell);
+  }
+}
+/* Layar sangat kecil (<=380px): beri sedikit ruang ekstra agar 7 kolom kalender
+   tetap 44px tanpa scroll horizontal internal. */
+@media (max-width: 380px) {
+  .profile-calendar-panel .calendar-grid {
+    margin-left: -11px;
+    margin-right: -11px;
   }
 }

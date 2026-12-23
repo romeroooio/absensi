@@ -21,6 +21,9 @@ export default function DashboardPage({
   employees,
   attendanceRecords,
   requests,
+  pendingCount = null,
+  offices = [],
+  officeShifts = [],
   hasDataError = false,
   onSaveAttendance,
   onDeleteAttendance,
@@ -31,6 +34,11 @@ export default function DashboardPage({
     getRecapPeriodStartIso(todayIso)
   );
   const [isAttendanceModalOpen, setIsAttendanceModalOpen] = useState(false);
+  const [recordModalPrefill, setRecordModalPrefill] = useState({
+    employeeId: '',
+    date: '',
+    status: 'Hadir',
+  });
   const [periodError, setPeriodError] = useState('');
   const [isPeriodLoading, setIsPeriodLoading] = useState(false);
 
@@ -80,7 +88,9 @@ export default function DashboardPage({
     { present: 0, notYet: 0, onLeave: 0 }
   );
 
-  const pendingRequestsCount = requests.filter((r) => r.status === 'Menunggu').length;
+  const pendingRequestsCount = Number.isFinite(pendingCount)
+    ? pendingCount
+    : requests.filter((r) => r.status === 'Menunggu').length;
 
   return (
     <>
@@ -95,7 +105,10 @@ export default function DashboardPage({
           <button
             type="button"
             className="btn btn-primary"
-            onClick={() => setIsAttendanceModalOpen(true)}
+            onClick={() => {
+              setRecordModalPrefill({ employeeId: '', date: '', status: 'Hadir' });
+              setIsAttendanceModalOpen(true);
+            }}
           >
             <PlusIcon />
             <span>Catat Absensi</span>
@@ -143,9 +156,9 @@ export default function DashboardPage({
 
         <article className="kpi-card">
           <div>
-            <div className="kpi-label">Menunggu Cuti/Izin</div>
+            <div className="kpi-label">Menunggu Persetujuan</div>
             <div className="kpi-value">{pendingRequestsCount}</div>
-            <div className="kpi-note">Perlu tinjauan HR</div>
+            <div className="kpi-note">Seluruh antrean persetujuan HR</div>
           </div>
           <div className="kpi-icon" aria-hidden="true">
             <EmployeesIcon />
@@ -181,6 +194,10 @@ export default function DashboardPage({
         canEditCells
         onQuickUpdateAttendance={onSaveAttendance}
         onQuickDeleteAttendance={onDeleteAttendance}
+        onRequestManualRecord={(employeeId, date, status) => {
+          setRecordModalPrefill({ employeeId, date, status: status || 'Hadir' });
+          setIsAttendanceModalOpen(true);
+        }}
       />
 
       {isAttendanceModalOpen && (
@@ -189,6 +206,11 @@ export default function DashboardPage({
           onClose={() => setIsAttendanceModalOpen(false)}
           employees={employees}
           attendanceRecords={attendanceRecords}
+          offices={offices}
+          officeShifts={officeShifts}
+          defaultEmployeeId={recordModalPrefill.employeeId}
+          defaultDate={recordModalPrefill.date || null}
+          defaultStatus={recordModalPrefill.status}
           onSaveAttendance={async (record) => {
             await onSaveAttendance(record);
             setIsAttendanceModalOpen(false);
