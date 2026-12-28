@@ -21,6 +21,20 @@ import OfficeLocationModal from './OfficeLocationModal.jsx';
 
 const TABS = ['Menunggu', 'Disetujui', 'Ditolak'];
 
+export function requestMatchesSearch(req, searchQuery) {
+  const q = String(searchQuery || '').trim().toLowerCase();
+  if (!q) return true;
+  return [
+    req?.employeeName,
+    req?.type,
+    req?.division,
+    req?.requestedDeviceLabel,
+    req?.conflictEmployeeName,
+    req?.officeName,
+    req?.shiftLabel,
+  ].some((value) => String(value || '').toLowerCase().includes(q));
+}
+
 const KIND_FILTERS = [
   { value: 'all', label: 'Semua' },
   { value: 'leave', label: 'Cuti & Izin' },
@@ -469,16 +483,7 @@ export default function ApprovalsPage({
   const filteredRequests = allRequests.filter((req) => {
     const matchesTab = req.status === activeTab;
     const matchesKind = kindFilter === 'all' || req.kind === kindFilter;
-    const q = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      !q ||
-      req.employeeName.toLowerCase().includes(q) ||
-      req.type.toLowerCase().includes(q) ||
-      req.division.toLowerCase().includes(q) ||
-      String(req.requestedDeviceLabel || '').toLowerCase().includes(q) ||
-      String(req.conflictEmployeeName || '').toLowerCase().includes(q) ||
-      String(req.officeName || '').toLowerCase().includes(q) ||
-      String(req.shiftLabel || '').toLowerCase().includes(q);
+    const matchesSearch = requestMatchesSearch(req, searchQuery);
     return matchesTab && matchesKind && matchesSearch;
   });
 
@@ -686,7 +691,7 @@ export default function ApprovalsPage({
             <input
               type="search"
               aria-label="Cari pengajuan"
-              placeholder="Cari nama karyawan atau jenis pengajuan..."
+              placeholder="Cari nama atau jenis pengajuan..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />

@@ -44,7 +44,7 @@ export function getPermissionDeniedMessage() {
   if (isAppleMobileOS()) {
     return (
       'Izin lokasi ditolak. Ketuk ikon AA/gembok di bilah alamat > Pengaturan Situs > Lokasi > Izinkan. ' +
-      'Bila tidak ada, buka Pengaturan iPhone > Privasi & Keamanan > Layanan Lokasi > Safari, ' +
+      'Bila tidak ada, buka Pengaturan iPhone > Privasi & Keamanan > Layanan Lokasi > Situs Web Safari, ' +
       'lalu tekan "Perbarui Lokasi".'
     );
   }

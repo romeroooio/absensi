@@ -1630,7 +1630,7 @@ export default function AbsenPage({
               <div className="absen-late-head">
                 <strong>Ajukan Izin Terlambat</strong>
                 <span className="absen-late-time">
-                  Ajuan {formatDisplayTime(formatTimeHHMM(now))} WITA
+                  Pengajuan {formatDisplayTime(formatTimeHHMM(now))} WITA
                 </span>
               </div>
               <p className="absen-late-hint">
@@ -1931,7 +1931,7 @@ export default function AbsenPage({
         <div className="absen-office-banner">
           <div className="absen-office-kicker">
             <span className="absen-office-dot" aria-hidden="true" />
-            <span>Kantor dari QR yang dipindai</span>
+            <span>Kantor Sesuai QR</span>
           </div>
           <h1>{office ? office.name : 'Lokasi Belum Terdeteksi'}</h1>
         </div>

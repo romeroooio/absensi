@@ -20,6 +20,10 @@ function toOfficeSnapshot(office) {
   };
 }
 
+export function shouldSyncOfficeSnapshot(isDirty) {
+  return !isDirty;
+}
+
 function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   const isConfigured = hasOfficeGeofence(office);
   const [savedSnapshot, setSavedSnapshot] = useState(() => toOfficeSnapshot(office));
@@ -34,6 +38,9 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   const [confirmingClear, setConfirmingClear] = useState(false);
   const [copyState, setCopyState] = useState('');
   const copyTimeoutRef = useRef(null);
+  const dirtyRef = useRef(false);
+  const savingRef = useRef(false);
+  const locatingRef = useRef(false);
 
   const isDirty =
     latitude.trim() !== savedSnapshot.latitude.trim() ||
@@ -52,6 +59,14 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   }, [office.id, isDirty, onDirtyChange]);
 
   useEffect(() => {
+    dirtyRef.current = isDirty;
+  }, [isDirty]);
+
+  useEffect(() => {
+    // Jangan timpa edit manual yang belum tersimpan saat props office berubah
+    // (mis. refetch setelah tab kembali terlihat); hanya sinkron dari props
+    // bila baris bersih.
+    if (!shouldSyncOfficeSnapshot(dirtyRef.current)) return;
     const snapshot = toOfficeSnapshot(office);
     setSavedSnapshot(snapshot);
     setLatitude(snapshot.latitude);
@@ -89,7 +104,8 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
   };
 
   const handleCaptureGps = async () => {
-    if (locating || saving) return;
+    if (locating || saving || locatingRef.current || savingRef.current) return;
+    locatingRef.current = true;
     setLocating(true);
     setErrorMsg('');
     setSavedMsg('');
@@ -109,12 +125,13 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
     } catch (err) {
       setErrorMsg(mapUserError(err, 'Gagal mengambil lokasi GPS perangkat.'));
     } finally {
+      locatingRef.current = false;
       setLocating(false);
     }
   };
 
   const handleSave = async () => {
-    if (saving || locating) return;
+    if (saving || locating || savingRef.current || locatingRef.current) return;
     setErrorMsg('');
     setSavedMsg('');
 
@@ -141,6 +158,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
       return;
     }
 
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSaveOfficeLocation({
@@ -163,14 +181,16 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
     } catch (err) {
       setErrorMsg(mapUserError(err, 'Gagal menyimpan lokasi kantor.'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleClear = async () => {
-    if (saving || locating) return;
+    if (saving || locating || savingRef.current || locatingRef.current) return;
     setErrorMsg('');
     setSavedMsg('');
+    savingRef.current = true;
     setSaving(true);
     try {
       await onSaveOfficeLocation({
@@ -194,6 +214,7 @@ function OfficeLocationRow({ office, onSaveOfficeLocation, onDirtyChange }) {
     } catch (err) {
       setErrorMsg(mapUserError(err, 'Gagal mereset lokasi kantor.'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };

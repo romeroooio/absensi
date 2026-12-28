@@ -13,6 +13,7 @@ import LeaveRequestModal from './LeaveRequestModal.jsx';
 export default function EmployeePage({
   employees,
   offices = [],
+  officeShifts = [],
   attendanceRecords,
   requests,
   onSaveEmployee,
@@ -292,6 +293,8 @@ export default function EmployeePage({
           isOpen={isAttendanceModalOpen}
           onClose={() => setIsAttendanceModalOpen(false)}
           employees={employees}
+          offices={offices}
+          officeShifts={officeShifts}
           attendanceRecords={attendanceRecords}
           defaultEmployeeId={attendanceEmployeeId}
           onSaveAttendance={async (record) => {

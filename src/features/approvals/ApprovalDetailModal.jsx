@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Modal from '../../components/common/Modal.jsx';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
 import { countDurationDays, formatFullDateId, formatShortDateId } from '../../services/attendanceService.js';
@@ -17,6 +17,7 @@ export default function ApprovalDetailModal({
   const [note, setNote] = useState(request?.decisionNote || '');
   const [error, setError] = useState('');
   const [submittingDecision, setSubmittingDecision] = useState(null);
+  const submittingRef = useRef(false);
   const [remoteAttendanceRecord, setRemoteAttendanceRecord] = useState(null);
   const [conflictChecking, setConflictChecking] = useState(
     () => request?.kind === 'late' && request?.status === 'Menunggu'
@@ -101,7 +102,7 @@ export default function ApprovalDetailModal({
     Boolean(lateConflict) || conflictChecking || Boolean(conflictLookupError);
 
   const handleApprove = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || submittingRef.current) return;
     if (conflictChecking) {
       setError('Sedang memeriksa catatan absensi tanggal tersebut. Coba lagi sebentar.');
       return;
@@ -123,6 +124,7 @@ export default function ApprovalDetailModal({
       return;
     }
     setError('');
+    submittingRef.current = true;
     setSubmittingDecision('approve');
     try {
       const defaultApproveNote = isDeviceRequest
@@ -136,23 +138,26 @@ export default function ApprovalDetailModal({
     } catch (err) {
       setError(mapUserError(err, 'Gagal menyimpan keputusan. Coba lagi.'));
     } finally {
+      submittingRef.current = false;
       setSubmittingDecision(null);
     }
   };
 
   const handleReject = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || submittingRef.current) return;
     if (!note.trim()) {
       setError('Alasan penolakan wajib diisi agar karyawan mengetahui pertimbangannya.');
       return;
     }
     setError('');
+    submittingRef.current = true;
     setSubmittingDecision('reject');
     try {
       await onDecision(request.id, 'Ditolak', note.trim());
     } catch (err) {
       setError(mapUserError(err, 'Gagal menyimpan keputusan. Coba lagi.'));
     } finally {
+      submittingRef.current = false;
       setSubmittingDecision(null);
     }
   };
@@ -177,10 +182,10 @@ export default function ApprovalDetailModal({
               : 'Tinjau Pengajuan'
       }
       subtitle={`Diajukan oleh ${request.employeeName} · ${request.division}`}
-      footer={
+      footer={({ requestClose }) =>
         request.status === 'Menunggu' ? (
           <>
-            <button type="button" className="btn" onClick={onClose} disabled={isSubmitting}>
+            <button type="button" className="btn" onClick={requestClose} disabled={isSubmitting}>
               Tutup
             </button>
             <button
@@ -212,7 +217,7 @@ export default function ApprovalDetailModal({
             </button>
           </>
         ) : (
-          <button type="button" className="btn btn-primary" onClick={onClose}>
+          <button type="button" className="btn btn-primary" onClick={requestClose}>
             Tutup
           </button>
         )
@@ -231,7 +236,7 @@ export default function ApprovalDetailModal({
           <>
             {request.conflictEmployeeName && (
               <div className="device-conflict-alert" role="alert">
-                <strong>Peringatan Indikasi Titip Absen</strong>
+                <strong>Perangkat Sudah Terdaftar di Akun Lain</strong>
                 <p>
                   Perangkat baru ini sebelumnya terdaftar milik{' '}
                   <strong>{request.conflictEmployeeName}</strong>. Setujui hanya jika benar-benar
@@ -296,7 +301,7 @@ export default function ApprovalDetailModal({
               </div>
 
               <div className="modal-info-card">
-                <span className="modal-info-label">Tanggal &amp; Jam Ajuan</span>
+                <span className="modal-info-label">Tanggal &amp; Jam Pengajuan</span>
                 <span className="modal-info-value">
                   {dateRangeText}
                 </span>

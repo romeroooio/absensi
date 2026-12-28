@@ -1,12 +1,12 @@
 # Checklist Go-Live GSU Absensi — 28 Desember 2026
 
-Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi setiap checkbox dengan bukti nyata (screenshot, output query, atau tautan), bukan asumsi. Semua perubahan kode pra-rilis berada di branch `chore/pre-launch-hardening` dan belum di-push.
+Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi setiap checkbox dengan bukti nyata (screenshot, output query, atau tautan), bukan asumsi. Perubahan kode pra-rilis harus melalui branch rilis yang sudah direview dan lulus `npm run lint`, `npm run test`, `npm run build`.
 
 ---
 
 ## 1. Sebelum Merge (Pengembang)
 
-- [ ] Review commit satu per satu di GitHub Desktop (`git log --oneline main..chore/pre-launch-hardening`), lalu merge sesuai kebijakan repo.
+- [ ] Review seluruh commit sejak `main` pada branch rilis (`git log --oneline main..HEAD`), lalu merge sesuai kebijakan repo.
 - [ ] `npm install` bersih di mesin/CI, lalu `npm run lint`, `npm run test`, `npm run build` lulus tanpa error.
 - [ ] `.env.local` dan kredensial tidak ikut ter-stage (`git status --short`).
 - [ ] Pastikan tidak ada perubahan pada file migrasi lama di `supabase/migrations/`.
@@ -17,7 +17,7 @@ Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi set
 - [ ] Environment Variables Production (dan Preview bila dipakai) terisi:
   - [ ] `VITE_SUPABASE_URL`
   - [ ] `VITE_SUPABASE_PUBLISHABLE_DEFAULT_KEY` (publishable/anon key, bukan `service_role`)
-- [ ] `vercel.json` aktif: SPA rewrite ke `/index.html` dan header keamanan (`Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`).
+- [ ] `vercel.json` aktif: SPA rewrite ke `/index.html`, header keamanan (`Strict-Transport-Security`, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `Content-Security-Policy`), serta cache (`index.html`/`/absen` no-store, `/assets/*` immutable, manifest no-cache).
 - [ ] Domain produksi `https://absensi-psi-nine.vercel.app` mengembalikan halaman login dan `/absen?kantor=sanur` mengembalikan aplikasi (bukan 404 saat hard refresh).
 - [ ] Cek header respons dengan `curl -I https://absensi-psi-nine.vercel.app/` (atau DevTools Network) dan pastikan header keamanan muncul.
 - [ ] Bila memakai domain kustom/preview baru, set secret Edge Function `ALLOWED_ORIGINS` (origin dipisah koma, tanpa slash akhir).
@@ -26,14 +26,21 @@ Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi set
 
 ### 3.1 Skema & migrasi
 
-- [ ] Backup/snapshot database production sebelum perubahan apa pun.
+- [ ] Backup database production sebelum perubahan apa pun, lalu buka & verifikasi file backup tersebut: pada paket Free Supabase tidak tersedia backup terkelola, jadi lakukan ekspor mandiri (CSV per tabel penting / `pg_dump` bila akses langsung tersedia). Jika proyek berpaket Pro, boleh tambah Database → Backups.
 - [ ] Untuk proyek baru: jalankan `supabase/schema.sql` di SQL Editor dan pastikan tanpa error.
-- [ ] Untuk proyek berjalan: pastikan seluruh migrasi sampai `20261230_late_checkin_approval_and_off_status.sql` sudah diterapkan berurutan (termasuk `20261229_revoke_trigger_fn_execute.sql`).
+- [ ] Untuk proyek berjalan: terapkan seluruh migrasi berurutan sampai `20261234_harden_late_request_validation.sql`. Urutan zero-downtime wajib:
+  1. Pastikan `20261231_tanjung_benoa_weekend_end_time.sql` sudah terpasang — cek kolom `public.office_shifts.weekend_end_time` ada. Jangan jalankan `20261232` bila kolom belum ada.
+  2. Jalankan Migration A `20261232_late_checkin_rpc_hardening.sql` (backward-compatible).
+  3. Merge & deploy frontend yang memanggil RPC `submit_late_checkin_request`, pastikan Vercel berstatus **READY**.
+  4. Jalankan Migration B `20261233_lockdown_late_checkin_direct_writes.sql` (mencabut write langsung `late_checkin_requests` oleh `authenticated`).
+  5. Jalankan `20261234_harden_late_request_validation.sql` (batas jam selesai Izin Terlambat, validasi ulang approval, konflik cuti vs kehadiran).
 - [ ] Verifikasi cepat di SQL Editor:
-  - [ ] Tabel `late_checkin_requests` ada, RLS aktif, Realtime aktif.
+  - [ ] Tabel `late_checkin_requests` ada, RLS aktif, Realtime aktif, dan setelah Migration B hanya `SELECT` yang tersedia untuk `authenticated` (tidak ada policy/grant insert/update/delete — cek `pg_policies` & `information_schema.role_table_grants`).
   - [ ] `attendance_records.fraud_flags` dan kolom telemetri GPS/device ada.
   - [ ] `attendance_audit_logs` ada dan hanya dapat dibaca Manajer/HR.
-  - [ ] RPC `submit_qr_attendance`, `decide_late_checkin_request`, `decide_leave_request`, `decide_password_change_request`, `decide_device_change_request` dapat dipanggil role `authenticated`.
+  - [ ] RPC `submit_qr_attendance`, `submit_late_checkin_request`, `decide_late_checkin_request`, `decide_leave_request`, `decide_password_change_request`, `decide_device_change_request` dapat dipanggil role `authenticated` (dengan pengecekan `private.is_manager()` untuk RPC keputusan).
+  - [ ] `submit_qr_attendance` menolak check-in QR bila ada cuti/izin `Disetujui` (kode `LEAVE_OVERLAP`), menerima check-out untuk record lama dengan `office_id` NULL memakai kantor QR, dan tetap memakai `weekend_end_time` Tanjung Benoa.
+  - [ ] `submit_late_checkin_request` menolak pengajuan setelah jam selesai shift (`LATE_REQUEST_EXPIRED`), `decide_late_checkin_request` menolak baris dengan kantor/shift/jam tidak valid (`LATE_REQUEST_INVALID`), dan `decide_leave_request` menolak approval bila sudah ada check-in / Izin Terlambat `Menunggu` (`ATTENDANCE_CONFLICT`).
   - [ ] Constraint status `attendance_records` menerima `Hadir`, `Terlambat`, `Izin`, `Sakit`, `Cuti`, `Tidak Hadir`, `OFF`.
 - [ ] Device Binding tetap nonaktif: `DEVICE_BINDING_ENABLED = false` di kode dan migrasi `20261226` sudah diterapkan; jangan aktifkan satu sisi saja.
 
@@ -53,7 +60,7 @@ Dokumen operasional untuk Manajer/HR dan pengembang saat rilis produksi. Isi set
   - [ ] Tambah karyawan + akun login berhasil (email unik).
   - [ ] Karyawan mengajukan izin ganti password; setelah disetujui HR, karyawan berhasil mengganti password dan dapat login dengan password baru.
   - [ ] Karyawan biasa tidak dapat memanggil `create-employee-account` (403).
-- [ ] Temuan audit database/RLS yang belum ditangani di kode aplikasi sudah dicatat di `docs/PRELAUNCH_AUDIT.md` untuk ditinjau terpisah sebelum migrasi baru dibuat (tidak ada perubahan `supabase/` di PR frontend ini).
+- [ ] Temuan audit database/RLS internal sudah ditinjau terpisah sebelum migrasi baru dibuat; arsip audit internal tidak disimpan di dokumentasi publik repo.
 
 ## 4. UAT Wajib di Android & iPhone Asli
 
@@ -163,4 +170,4 @@ Gunakan minimal satu HP Android (Chrome) dan satu iPhone (Safari), lalu ulangi s
 - [ ] Satu pengajuan cuti/izin dan satu izin terlambat diuji dari akun uji, lalu ditolak/disetujui dan hasilnya sesuai.
 - [ ] Ekspor `.xls` production berhasil dibuka.
 - [ ] Log Vercel tidak menunjukkan error runtime berulang; log Edge Functions bersih.
-- [ ] Simpan salinan `docs/PRELAUNCH_AUDIT.md` dan `docs/GOLIVE_CHECKLIST.md` di arsip rilis.
+- [ ] Simpan salinan `docs/GOLIVE_CHECKLIST.md` di arsip rilis internal (bukan di repo publik).

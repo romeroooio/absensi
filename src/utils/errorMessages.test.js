@@ -131,6 +131,12 @@ describe('mapUserError — RPC codes', () => {
     ['NON_ATTENDANCE_RECORD_EXISTS', 'izin/sakit/cuti/OFF'],
     ['LEAVE_OVERLAP', 'tumpang tindih'],
     ['LEAVE_QUOTA_INSUFFICIENT', 'Kuota cuti'],
+    ['LATE_REQUEST_NOT_ALLOWED', 'Jendela check-in QR masih terbuka'],
+    ['LATE_REQUEST_EXPIRED', 'Jam selesai shift sudah lewat'],
+    ['LATE_REQUEST_INVALID', 'tidak valid'],
+    ['ATTENDANCE_CONFLICT', 'Sudah ada catatan kehadiran'],
+    ['ATTENDANCE_DATE_FUTURE', 'tanggal yang akan datang'],
+    ['REASON_INVALID', '5 karakter'],
     ['REQUEST_ALREADY_DECIDED', 'sudah diputuskan'],
     ['REQUEST_NOT_FOUND', 'tidak ditemukan'],
     ['DECISION_INVALID', 'Keputusan tidak valid'],
@@ -150,6 +156,22 @@ describe('mapUserError — RPC codes', () => {
     const output = mapUserError({ code: 'NON_ATTENDANCE_RECORD_EXISTS', message: 'raw' });
     expectPlainIndonesian(output);
     expect(output).toContain('izin/sakit/cuti/OFF');
+  });
+
+  it('maps LATE_REQUEST_NOT_ALLOWED and ATTENDANCE_DATE_FUTURE from direct error.code', () => {
+    const lateNotAllowed = mapUserError({
+      code: 'LATE_REQUEST_NOT_ALLOWED',
+      message: 'raw',
+    });
+    expectPlainIndonesian(lateNotAllowed);
+    expect(lateNotAllowed).toContain('Jendela check-in QR masih terbuka');
+
+    const futureDate = mapUserError({
+      code: 'ATTENDANCE_DATE_FUTURE',
+      message: 'raw',
+    });
+    expectPlainIndonesian(futureDate);
+    expect(futureDate).toContain('tanggal yang akan datang');
   });
 
   it('maps an RPC message carrying generic Postgres code P0001 via its prefix', () => {

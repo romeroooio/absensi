@@ -92,9 +92,9 @@ export default function LeaveRequestModal({
       hasUnsavedChanges={hasUnsavedChanges}
       title="Ajukan Cuti / Izin Sakit"
       subtitle="Data diri terisi otomatis jika tersedia dari profil. Periksa sebelum mengirim."
-      footer={
+      footer={({ requestClose }) => (
         <>
-          <button type="button" className="btn" onClick={onClose} disabled={isSubmitting}>
+          <button type="button" className="btn" onClick={requestClose} disabled={isSubmitting}>
             Batal
           </button>
           <button
@@ -106,7 +106,7 @@ export default function LeaveRequestModal({
             {isSubmitting ? 'Mengirim...' : 'Kirim Pengajuan'}
           </button>
         </>
-      }
+      )}
     >
       <form id="leave-request-form" onSubmit={handleSubmit} noValidate>
         {employees.length === 0 ? (

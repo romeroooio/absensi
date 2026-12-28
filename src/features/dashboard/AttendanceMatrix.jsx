@@ -31,7 +31,12 @@ const OFFICE_NAME_BY_ID = new Map(OFFICE_LIST.map((office) => [office.id, office
 
 const HIDDEN_MOBILE_STATUS_CODES = new Set(['off', 'leave', 'sick', 'absent']);
 
-const MATRIX_QUICK_STATUS_OPTIONS = [
+export function resolveMobileSelectedIso(days, todayIso) {
+  if (!Array.isArray(days) || days.length === 0) return todayIso;
+  return days.some((day) => day?.iso === todayIso) ? todayIso : days[0].iso;
+}
+
+export const MATRIX_QUICK_STATUS_OPTIONS = [
   { id: 'pagi', status: 'Hadir', shiftId: 'pagi', shiftLabel: 'Pagi', code: 'present', label: 'Pagi' },
   { id: 'sore', status: 'Hadir', shiftId: 'sore', shiftLabel: 'Sore', code: 'present', label: 'Sore' },
   {
@@ -42,7 +47,30 @@ const MATRIX_QUICK_STATUS_OPTIONS = [
     code: 'present',
     label: 'Pagi dan Sore',
   },
-  { id: 'terlambat', status: 'Terlambat', shiftId: null, shiftLabel: null, code: 'late', label: 'Terlambat' },
+  {
+    id: 'terlambat-pagi',
+    status: 'Terlambat',
+    shiftId: 'pagi',
+    shiftLabel: 'Pagi',
+    code: 'late',
+    label: 'Terlambat · Pagi',
+  },
+  {
+    id: 'terlambat-sore',
+    status: 'Terlambat',
+    shiftId: 'sore',
+    shiftLabel: 'Sore',
+    code: 'late',
+    label: 'Terlambat · Sore',
+  },
+  {
+    id: 'terlambat-pagi-sore',
+    status: 'Terlambat',
+    shiftId: 'pagi-sore',
+    shiftLabel: 'Pagi dan Sore',
+    code: 'late',
+    label: 'Terlambat · Pagi dan Sore',
+  },
   { id: 'off', status: 'OFF', shiftId: null, shiftLabel: null, code: 'off', label: 'OFF' },
   { id: 'cuti', status: 'Cuti', shiftId: null, shiftLabel: null, code: 'leave', label: 'Cuti' },
   { id: 'sakit', status: 'Sakit', shiftId: null, shiftLabel: null, code: 'sick', label: 'Sakit' },
@@ -55,6 +83,16 @@ const MATRIX_QUICK_STATUS_OPTIONS = [
     label: 'Tidak Hadir',
   },
 ];
+
+export function resolveQuickShiftSelection(option, record) {
+  if (!option || (option.status !== 'Hadir' && option.status !== 'Terlambat')) {
+    return { shiftId: null, shiftLabel: '' };
+  }
+  return {
+    shiftId: option.shiftId || record?.shiftId || null,
+    shiftLabel: option.shiftLabel || record?.shiftLabel || '',
+  };
+}
 
 function getCurrentWitaHHMM() {
   const { hour, minute } = getWitaParts(new Date());
@@ -351,10 +389,11 @@ export default function AttendanceMatrix({
   canEditCells = false,
   onQuickUpdateAttendance,
   onQuickDeleteAttendance,
+  onRequestManualRecord,
 }) {
   const days = useMemo(() => getRecapPeriodDays(periodStartDate), [periodStartDate]);
-  const firstDay = days[0];
-  const lastDay = days[days.length - 1];
+  const firstDay = days[0] || { iso: todayIso };
+  const lastDay = days[days.length - 1] || firstDay;
   const startYear = firstDay.iso.slice(0, 4);
   const endYear = lastDay.iso.slice(0, 4);
   const periodLabel =
@@ -367,7 +406,7 @@ export default function AttendanceMatrix({
   const [mascotPopKey, setMascotPopKey] = useState(0);
   const [todayPopKey, setTodayPopKey] = useState(0);
   const [selectedMobileIso, setSelectedMobileIso] = useState(() =>
-    days.some((day) => day.iso === todayIso) ? todayIso : days[0].iso
+    resolveMobileSelectedIso(days, todayIso)
   );
   const [selectedMobileOfficeId, setSelectedMobileOfficeId] = useState('all');
   const [isOfficeMenuOpen, setIsOfficeMenuOpen] = useState(false);
@@ -459,7 +498,7 @@ export default function AttendanceMatrix({
     const viewportH = typeof window !== 'undefined' ? window.innerHeight : 768;
     const isCompactViewport = viewportW <= 768;
     const menuWidth = isCompactViewport ? Math.min(280, viewportW - 24) : 196;
-    const estimatedHeight = isCompactViewport ? 500 : 390;
+    const estimatedHeight = isCompactViewport ? 570 : 465;
     const openUpward =
       rect.bottom + estimatedHeight > viewportH && rect.top > estimatedHeight;
     const top = openUpward
@@ -484,6 +523,16 @@ export default function AttendanceMatrix({
     const resolvedOfficeId = record?.officeId || emp?.officeId || null;
     const resolvedOfficeName =
       record?.office || OFFICE_NAME_BY_ID.get(resolvedOfficeId) || '';
+    const quickShift = resolveQuickShiftSelection(option, record);
+
+    // Tanpa kantor yang bisa diturunkan, jangan simpan baris manual dengan
+    // office_id null (check-out QR akan terblokir); arahkan HR ke modal
+    // pencatatan manual yang sudah terisi karyawan/tanggal/status ini.
+    if (isAttendanceStatus && !resolvedOfficeId && onRequestManualRecord) {
+      setOpenCellMenu(null);
+      onRequestManualRecord(emp.id, iso, option.status);
+      return;
+    }
 
     const payload = isAttendanceStatus
       ? {
@@ -497,8 +546,8 @@ export default function AttendanceMatrix({
           checkOutTime: record?.checkOutTime ?? null,
           officeId: resolvedOfficeId,
           office: resolvedOfficeName,
-          shiftId: option.status === 'Hadir' ? option.shiftId : (record?.shiftId || null),
-          shiftLabel: option.status === 'Hadir' ? option.shiftLabel : (record?.shiftLabel || ''),
+          shiftId: quickShift.shiftId,
+          shiftLabel: quickShift.shiftLabel,
           note: record?.note || '',
           source: 'manual',
         }
@@ -591,7 +640,7 @@ export default function AttendanceMatrix({
     });
   }
 
-  function scrollToToday(daysList, targetIso) {
+  function scrollToToday(daysList, targetIso, smooth = true) {
     const wrapper = wrapperRef.current;
     if (!wrapper) return;
     const todayIdx = daysList.findIndex((day) => day.iso === targetIso);
@@ -601,6 +650,7 @@ export default function AttendanceMatrix({
     const stickyWidth = stickyCol ? stickyCol.offsetWidth : EMPLOYEE_COLUMN_WIDTH;
     const visibleDateWidth = Math.max(wrapper.clientWidth - stickyWidth, DAY_COLUMN_WIDTH);
     const todayColStart = todayIdx * DAY_COLUMN_WIDTH;
+    // Pusatkan hari ini di area tanggal yang terlihat (di kanan kolom karyawan sticky).
     const rawTargetLeft = todayColStart - (visibleDateWidth - DAY_COLUMN_WIDTH) / 2;
     const targetLeft = Math.round(rawTargetLeft / DAY_COLUMN_WIDTH) * DAY_COLUMN_WIDTH;
     const maxScroll = Math.max(0, wrapper.scrollWidth - wrapper.clientWidth);
@@ -611,20 +661,23 @@ export default function AttendanceMatrix({
 
     wrapper.scrollTo({
       left: clampedLeft,
-      behavior: prefersReducedMotion ? 'auto' : 'smooth',
+      behavior: smooth && !prefersReducedMotion ? 'smooth' : 'auto',
     });
   }
 
   // Setiap kali periode berganti, arahkan scroll ke awal periode atau langsung ke kolom Hari Ini.
   useEffect(() => {
-    const nextMobileIso = days.some((day) => day.iso === todayIso) ? todayIso : days[0].iso;
+    const nextMobileIso = resolveMobileSelectedIso(days, todayIso);
     setSelectedMobileIso(nextMobileIso);
+    const hasToday = days.some((day) => day.iso === todayIso);
 
-    if (pendingScrollToTodayRef.current) {
+    if (pendingScrollToTodayRef.current || hasToday) {
       pendingScrollToTodayRef.current = false;
       const rafId = requestAnimationFrame(() => {
-        scrollToToday(days, todayIso);
-        scrollMobileStripToIso(nextMobileIso, true);
+        // Langsung posisikan tanpa animasi agar menu sel tidak tertutup event scroll
+        // dan HR melihat kolom Hari Ini sejak render pertama.
+        scrollToToday(days, todayIso, false);
+        scrollMobileStripToIso(nextMobileIso, false);
       });
       return () => cancelAnimationFrame(rafId);
     }
@@ -656,9 +709,10 @@ export default function AttendanceMatrix({
     onResetPeriod();
   }
 
-  const activeMobileIso = days.some((day) => day.iso === selectedMobileIso)
-    ? selectedMobileIso
-    : days[0].iso;
+  const activeMobileIso =
+    days.length > 0 && days.some((day) => day.iso === selectedMobileIso)
+      ? selectedMobileIso
+      : days[0]?.iso || todayIso;
 
   const mobileEmployeeRows = useMemo(
     () =>
@@ -881,7 +935,7 @@ export default function AttendanceMatrix({
                     role="tab"
                     data-iso={day.iso}
                     aria-selected={isSelected}
-                    aria-label={formatFullDateId(day.iso)}
+                    title={formatFullDateId(day.iso)}
                     className={chipClass}
                     onClick={() => {
                       setSelectedMobileIso(day.iso);
@@ -890,6 +944,7 @@ export default function AttendanceMatrix({
                   >
                     <span className="matrix-mobile-chip-day">{day.weekdayShort}</span>
                     <span className="matrix-mobile-chip-num">{day.dayNum}</span>
+                    <span className="sr-only">, {formatFullDateId(day.iso)}</span>
                     <span
                       className={`matrix-mobile-chip-dot${hasStatus ? ' has-status' : ''}`}
                       aria-hidden="true"
@@ -1241,7 +1296,11 @@ export default function AttendanceMatrix({
                 option.status === 'Hadir'
                   ? openCellMenu.record?.status === 'Hadir' &&
                     getPresentShiftLabel(openCellMenu.record) === option.label
-                  : openCellMenu.record?.status === option.status;
+                  : option.status === 'Terlambat'
+                    ? openCellMenu.record?.status === 'Terlambat' &&
+                      (openCellMenu.record?.shiftId === option.shiftId ||
+                        getPresentShiftLabel(openCellMenu.record) === option.shiftLabel)
+                    : openCellMenu.record?.status === option.status;
               const isBusy =
                 savingCellKey === `${openCellMenu.emp.id}|${openCellMenu.iso}`;
               return (

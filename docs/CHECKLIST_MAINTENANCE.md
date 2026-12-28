@@ -4,7 +4,7 @@ Target: Menjaga proyek tetap aman, cepat, dan nyaman di paket **Gratis (Supabase
 ## Konteks Proyek
 - Repo: `GSUABSEN'` (`https://github.com/romeroooio/absensi.git`)
 - Hosting: Vercel (`https://absensi-psi-nine.vercel.app`)
-- Backend/DB: Supabase Free (`jrimtmhxdxfocmcbatse`, org `fgsuzuspeielroqgpvqm`)
+- Backend/DB: Supabase Free (`<SUPABASE_PROJECT_REF>`, org `<ORG_SLUG>`)
 - Batas Supabase Free yang wajib dijaga:
   - Database Size: 500 MB (saat ini ~12 MB / 2,49%)
   - Egress: 5 GB / bulan
@@ -80,7 +80,7 @@ Kerjakan bertahap setelah trial berjalan / sebelum data menumpuk besar:
 Salin prompt di bawah ini setiap kali menjalankan pemeliharaan rutin 2 mingguan (boleh sambil melampirkan screenshot halaman Supabase Usage / Vercel):
 
 ```text
-Lakukan pemeliharaan & audit menyeluruh (rutin 2 mingguan) untuk proyek GSU Absensi dengan mengacu pada AGENTS.md dan docs/CHECKLIST_MAINTENANCE.md (Supabase project_id: jrimtmhxdxfocmcbatse, org: fgsuzuspeielroqgpvqm).
+Lakukan pemeliharaan & audit menyeluruh (rutin 2 mingguan) untuk proyek GSU Absensi dengan mengacu pada AGENTS.md dan docs/CHECKLIST_MAINTENANCE.md (Supabase project ref: `<SUPABASE_PROJECT_REF>`, org: `<ORG_SLUG>`).
 
 Jalankan pemeriksaan berikut secara lengkap:
 1. Usage Storage & Database (Supabase):
