@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import StatusBadge from '../../components/common/StatusBadge.jsx';
-import { MapPinIcon, PlusIcon, SearchIcon } from '../../components/common/Icons.jsx';
+import { ClockIcon, MapPinIcon, PlusIcon, SearchIcon } from '../../components/common/Icons.jsx';
 import {
   countDurationDays,
   formatShortDateId,
@@ -18,6 +18,7 @@ import AnomalyPanel from '../dashboard/AnomalyPanel.jsx';
 import EmployeeFormModal from '../employees/EmployeeFormModal.jsx';
 import ApprovalDetailModal from './ApprovalDetailModal.jsx';
 import OfficeLocationModal from './OfficeLocationModal.jsx';
+import ShiftSettingsModal from './ShiftSettingsModal.jsx';
 
 const TABS = ['Menunggu', 'Disetujui', 'Ditolak'];
 
@@ -425,12 +426,14 @@ export default function ApprovalsPage({
   employees = [],
   attendanceRecords = [],
   offices = [],
+  officeShifts = [],
   onDecision,
   onDeviceDecision,
   onPasswordDecision,
   onLateDecision,
   onSaveEmployee,
   onUpdateOfficeLocation,
+  onSaveOfficeShift,
   onEnsurePeriodLoaded,
 }) {
   const [activeTab, setActiveTab] = useState('Menunggu');
@@ -439,6 +442,7 @@ export default function ApprovalsPage({
   const [selectedRequestId, setSelectedRequestId] = useState(null);
   const [isEmployeeFormOpen, setIsEmployeeFormOpen] = useState(false);
   const [isOfficeLocationOpen, setIsOfficeLocationOpen] = useState(false);
+  const [isShiftSettingsOpen, setIsShiftSettingsOpen] = useState(false);
   const [exportingXls, setExportingXls] = useState(false);
   const [exportError, setExportError] = useState('');
   const [showIosExportHint, setShowIosExportHint] = useState(false);
@@ -600,6 +604,14 @@ export default function ApprovalsPage({
           </p>
         </div>
         <div className="page-header-actions">
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setIsShiftSettingsOpen(true)}
+          >
+            <ClockIcon />
+            <span>Jadwal Shift</span>
+          </button>
           <button
             type="button"
             className="btn"
@@ -822,6 +834,16 @@ export default function ApprovalsPage({
           employee={null}
           offices={offices}
           onSaveEmployee={handleEmployeeSave}
+        />
+      )}
+
+      {isShiftSettingsOpen && (
+        <ShiftSettingsModal
+          isOpen={isShiftSettingsOpen}
+          onClose={() => setIsShiftSettingsOpen(false)}
+          offices={offices}
+          officeShifts={officeShifts}
+          onSaveOfficeShift={onSaveOfficeShift}
         />
       )}
 

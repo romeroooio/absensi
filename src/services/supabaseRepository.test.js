@@ -44,6 +44,7 @@ import {
   subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
   upsertAttendanceRecordToDb,
+  upsertOfficeShiftInDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from './supabaseRepository.js';
 
@@ -334,6 +335,47 @@ describe('fetchEmployees and fetchOfficesAndShifts', () => {
       shiftCode: 'pagi',
       startTime: '08:00',
       endTime: '16:00',
+      isActive: true,
+      checkinOpenTime: null,
+      checkoutCloseTime: null,
+    });
+  });
+
+  it('falls back to legacy shift columns when custom window columns are missing', async () => {
+    const selects = [];
+    queryHandler = (query) => {
+      if (query.table === 'offices') {
+        return { data: [{ id: 'sanur', name: 'Sanur' }], error: null };
+      }
+      const columns = opArgs(query, 'select')[0];
+      selects.push(columns);
+      if (columns.includes('checkin_open_time')) {
+        return { data: null, error: { code: '42703', message: 'column checkin_open_time does not exist' } };
+      }
+      return {
+        data: [
+          {
+            id: 'shift-1',
+            office_id: 'sanur',
+            shift_code: 'pagi',
+            label: 'Pagi',
+            start_time: '07:00',
+            end_time: '15:00',
+            weekend_end_time: null,
+            sort_order: 1,
+          },
+        ],
+        error: null,
+      };
+    };
+    const result = await fetchOfficesAndShifts();
+    expect(selects).toHaveLength(2);
+    expect(result.shifts[0]).toMatchObject({
+      officeId: 'sanur',
+      shiftCode: 'pagi',
+      isActive: true,
+      checkinOpenTime: null,
+      checkoutOpenTime: null,
     });
   });
 
@@ -374,7 +416,7 @@ describe('fetchEmployees and fetchOfficesAndShifts', () => {
   });
 });
 
-describe('updateOfficeLocationInDb', () => {
+describe('updateOfficeLocationInDb and upsertOfficeShiftInDb', () => {
   it('maps a missing-geo-columns error to an Indonesian service message', async () => {
     queryHandler = () => ({
       data: null,
@@ -388,6 +430,69 @@ describe('updateOfficeLocationInDb', () => {
         radiusMeters: 75,
       })
     ).rejects.toThrow('Layanan lokasi GPS kantor belum siap');
+  });
+
+  it('upserts office shift config and maps custom window columns', async () => {
+    let captured = null;
+    queryHandler = (query) => {
+      captured = query;
+      return {
+        data: {
+          id: 'shift-1',
+          office_id: 'sanur',
+          shift_code: 'pagi',
+          label: 'Pagi (07.00–15.00)',
+          start_time: '07:00:00',
+          end_time: '15:00:00',
+          weekend_end_time: null,
+          is_active: true,
+          checkin_open_time: '06:50:00',
+          checkin_close_time: '07:45:00',
+          checkout_open_time: '15:00:00',
+          weekend_checkout_open_time: null,
+          checkout_close_time: '20:00:00',
+          sort_order: 1,
+        },
+        error: null,
+      };
+    };
+    const saved = await upsertOfficeShiftInDb({
+      officeId: 'sanur',
+      shiftCode: 'pagi',
+      label: 'Pagi (07.00–15.00)',
+      startTime: '07:00',
+      endTime: '15:00',
+      isActive: true,
+      checkinOpenTime: '06:50',
+      checkinCloseTime: '07:45',
+      checkoutOpenTime: '15:00',
+      checkoutCloseTime: '20:00',
+      sortOrder: 1,
+    });
+    expect(opArgs(captured, 'upsert')[1]).toEqual({ onConflict: 'office_id,shift_code' });
+    expect(saved).toMatchObject({
+      officeId: 'sanur',
+      shiftCode: 'pagi',
+      isActive: true,
+      checkinOpenTime: '06:50:00',
+      checkoutCloseTime: '20:00:00',
+    });
+  });
+
+  it('maps missing custom shift columns error to a user-facing message', async () => {
+    queryHandler = () => ({
+      data: null,
+      error: { code: '42703', message: 'column "checkin_open_time" does not exist' },
+    });
+    await expect(
+      upsertOfficeShiftInDb({
+        officeId: 'sanur',
+        shiftCode: 'pagi',
+        label: 'Pagi',
+        startTime: '07:00',
+        endTime: '15:00',
+      })
+    ).rejects.toMatchObject({ userFacing: true });
   });
 });
 
@@ -890,13 +995,14 @@ describe('leave decisions, audit logs, and device verification', () => {
     expect(channels).toHaveLength(1);
     expect(channels[0].name).toMatch(/^gsu-absen-realtime-/);
     expect(channels[0].handlers.map((h) => h.filter.table)).toEqual([
+      'office_shifts',
       'employees',
       'attendance_records',
       'late_checkin_requests',
     ]);
     expect(channels[0].subscribe).toHaveBeenCalled();
 
-    const attendanceHandler = channels[0].handlers[1].handler;
+    const attendanceHandler = channels[0].handlers[2].handler;
     attendanceHandler({
       eventType: 'UPDATE',
       new: makeAttendanceRow({ check_out_time: '16:00' }),
@@ -908,7 +1014,7 @@ describe('leave decisions, audit logs, and device verification', () => {
       })
     );
 
-    const lateHandler = channels[0].handlers[2].handler;
+    const lateHandler = channels[0].handlers[3].handler;
     lateHandler({
       eventType: 'UPDATE',
       new: {
@@ -935,7 +1041,7 @@ describe('leave decisions, audit logs, and device verification', () => {
     const unsub2 = subscribeToWorkspaceChanges({});
     expect(channels[1].name).toMatch(/^gsu-absensi-realtime-/);
     expect(channels[1].name).not.toBe(channels[0].name);
-    expect(channels[1].handlers).toHaveLength(6);
+    expect(channels[1].handlers).toHaveLength(7);
     unsub2();
   });
 

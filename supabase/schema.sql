@@ -44,9 +44,62 @@ create table if not exists public.office_shifts (
   start_time time not null,
   end_time time not null,
   weekend_end_time time,
+  is_active boolean not null default true,
+  checkin_open_time time,
+  checkin_close_time time,
+  checkout_open_time time,
+  weekend_checkout_open_time time,
+  checkout_close_time time,
   sort_order smallint not null default 0,
   unique (office_id, shift_code)
 );
+
+alter table public.office_shifts
+  add column if not exists is_active boolean not null default true,
+  add column if not exists checkin_open_time time,
+  add column if not exists checkin_close_time time,
+  add column if not exists checkout_open_time time,
+  add column if not exists weekend_checkout_open_time time,
+  add column if not exists checkout_close_time time;
+
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'office_shifts_time_order_check'
+      and conrelid = 'public.office_shifts'::regclass
+  ) then
+    alter table public.office_shifts
+      add constraint office_shifts_time_order_check
+      check (end_time > start_time and (weekend_end_time is null or weekend_end_time > start_time));
+  end if;
+
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'office_shifts_checkin_window_check'
+      and conrelid = 'public.office_shifts'::regclass
+  ) then
+    alter table public.office_shifts
+      add constraint office_shifts_checkin_window_check
+      check (checkin_open_time is null or checkin_close_time is null or checkin_open_time <= checkin_close_time);
+  end if;
+
+  if not exists (
+    select 1
+    from pg_constraint
+    where conname = 'office_shifts_checkout_window_check'
+      and conrelid = 'public.office_shifts'::regclass
+  ) then
+    alter table public.office_shifts
+      add constraint office_shifts_checkout_window_check
+      check (
+        (checkout_open_time is null or checkout_close_time is null or checkout_open_time <= checkout_close_time)
+        and (weekend_checkout_open_time is null or checkout_close_time is null or weekend_checkout_open_time <= checkout_close_time)
+      );
+  end if;
+end $$;
 
 -- 3. Tabel Karyawan
 create table if not exists public.employees (
@@ -362,7 +415,11 @@ grant execute on function private.is_manager(), private.current_employee_id() to
 revoke select on public.offices, public.office_shifts from anon;
 grant select on public.offices, public.office_shifts to authenticated;
 grant select (id, name) on public.offices to anon;
-grant select (id, office_id, shift_code, label, start_time, end_time, sort_order) on public.office_shifts to anon;
+grant select (
+  id, office_id, shift_code, label, start_time, end_time, weekend_end_time,
+  is_active, checkin_open_time, checkin_close_time, checkout_open_time,
+  weekend_checkout_open_time, checkout_close_time, sort_order
+) on public.office_shifts to anon;
 grant insert, update, delete on public.offices, public.office_shifts to authenticated;
 grant select, insert, update, delete on public.employees, public.user_profiles, public.attendance_records, public.leave_requests, public.device_change_requests to authenticated;
 revoke all on public.attendance_audit_logs from anon;
@@ -664,7 +721,7 @@ grant execute on function public.register_first_trusted_device(text, text) to au
 
 -- RPC absensi QR: validasi geofence, akurasi GPS, device binding, shift, waktu WITA,
 -- telemetri silent + fraud_flags Anti-Fraud Fase 1 (20261228; flag-only, tidak memblokir),
--- dan guard cuti/izin Disetujui pada check-in (20261232, di atas definisi 20261231 weekend).
+-- guard cuti/izin Disetujui pada check-in (20261232), dan jendela kustom per shift (20261235).
 create or replace function public.submit_qr_attendance(
   p_office_id text,
   p_shift_code text,
@@ -694,13 +751,14 @@ declare
   v_is_weekend boolean := false;
   v_effective_end_time time;
   v_effective_shift_label text;
+  v_unlock_time time;
   v_hhmm text;
   v_minutes integer;
   v_start_min integer;
   v_open_min integer;
   v_close_min integer;
-  v_end_min integer;
   v_unlock_min integer;
+  v_checkout_close_min integer;
   v_open_time text;
   v_close_time text;
   v_status text;
@@ -817,6 +875,11 @@ begin
       raise exception 'SHIFT_INVALID: Shift tidak tersedia untuk kantor ini.';
     end if;
 
+    if not coalesce(v_shift.is_active, true) then
+      raise exception 'SHIFT_INACTIVE: Shift % sedang ditutup oleh Manajer/HR.',
+        v_shift.label;
+    end if;
+
     v_effective_end_time := case
       when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
       else v_shift.end_time
@@ -829,8 +892,18 @@ begin
 
     v_start_min := extract(hour from v_shift.start_time)::integer * 60
       + extract(minute from v_shift.start_time)::integer;
-    v_open_min := greatest(0, v_start_min - 10);
-    v_close_min := least(1439, v_start_min + 30);
+    v_open_min := case
+      when v_shift.checkin_open_time is not null
+        then extract(hour from v_shift.checkin_open_time)::integer * 60
+          + extract(minute from v_shift.checkin_open_time)::integer
+      else greatest(0, v_start_min - 10)
+    end;
+    v_close_min := case
+      when v_shift.checkin_close_time is not null
+        then extract(hour from v_shift.checkin_close_time)::integer * 60
+          + extract(minute from v_shift.checkin_close_time)::integer
+      else least(1439, v_start_min + 30)
+    end;
     v_open_time := to_char(make_time(v_open_min / 60, v_open_min % 60, 0), 'HH24:MI');
     v_close_time := to_char(make_time(v_close_min / 60, v_close_min % 60, 0), 'HH24:MI');
 
@@ -839,7 +912,7 @@ begin
         v_open_time;
     end if;
     if v_minutes > v_close_min then
-      raise exception 'CHECKIN_CLOSED: Batas waktu check-in shift ini sudah tutup pukul % (maksimal 30 menit setelah jam mulai). Silakan ajukan Izin Terlambat untuk persetujuan Manajer/HR.',
+      raise exception 'CHECKIN_CLOSED: Batas waktu check-in shift ini sudah tutup pukul %. Silakan ajukan Izin Terlambat untuk persetujuan Manajer/HR.',
         v_close_time;
     end if;
 
@@ -1024,17 +1097,34 @@ begin
       raise exception 'SHIFT_INVALID: Jadwal shift untuk data check-in ini tidak ditemukan.';
     end if;
 
+    -- Karyawan yang sudah check-in tetap dapat check-out walau shift ditutup (is_active = false).
     v_effective_end_time := case
       when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
       else v_shift.end_time
     end;
-    v_end_min := extract(hour from v_effective_end_time)::integer * 60
-      + extract(minute from v_effective_end_time)::integer;
-    v_unlock_min := greatest(0, v_end_min - 20);
+    v_unlock_time := case
+      when v_is_weekend and v_shift.weekend_checkout_open_time is not null then v_shift.weekend_checkout_open_time
+      when v_is_weekend and v_shift.weekend_end_time is not null then v_shift.weekend_end_time
+      when v_shift.checkout_open_time is not null then v_shift.checkout_open_time
+      else v_effective_end_time
+    end;
+    v_unlock_min := extract(hour from v_unlock_time)::integer * 60
+      + extract(minute from v_unlock_time)::integer;
+    v_checkout_close_min := case
+      when v_shift.checkout_close_time is not null
+        then extract(hour from v_shift.checkout_close_time)::integer * 60
+          + extract(minute from v_shift.checkout_close_time)::integer
+      else 1439
+    end;
 
     if v_minutes < v_unlock_min then
       raise exception 'CHECKOUT_LOCKED: Check-out baru tersedia pukul %.',
         to_char(make_time(v_unlock_min / 60, v_unlock_min % 60, 0), 'HH24:MI');
+    end if;
+
+    if v_minutes > v_checkout_close_min then
+      raise exception 'CHECKOUT_CLOSED: Batas waktu check-out shift ini sudah tutup pukul %. Hubungi Manajer/HR.',
+        to_char(make_time(v_checkout_close_min / 60, v_checkout_close_min % 60, 0), 'HH24:MI');
     end if;
 
     -- Flag Fase 1 (flag-only): koordinat check-out persis sama dengan check-in
@@ -1635,7 +1725,12 @@ begin
 
     v_start_min := extract(hour from v_shift.start_time)::integer * 60
       + extract(minute from v_shift.start_time)::integer;
-    v_close_min := least(1439, v_start_min + 30);
+    v_close_min := case
+      when v_shift.checkin_close_time is not null
+        then extract(hour from v_shift.checkin_close_time)::integer * 60
+          + extract(minute from v_shift.checkin_close_time)::integer
+      else least(1439, v_start_min + 30)
+    end;
     v_effective_end := case
       when extract(isodow from v_request.attendance_date) in (6, 7) and v_shift.weekend_end_time is not null
         then v_shift.weekend_end_time
@@ -1854,17 +1949,32 @@ begin
     raise exception 'SHIFT_INVALID: Shift tidak tersedia untuk kantor ini.';
   end if;
 
+  if not coalesce(v_shift.is_active, true) then
+    raise exception 'SHIFT_INACTIVE: Shift % sedang ditutup oleh Manajer/HR.',
+      v_shift.label;
+  end if;
+
   v_reason := btrim(coalesce(p_reason, ''));
   if char_length(v_reason) < 5 or char_length(v_reason) > 500 then
     raise exception 'REASON_INVALID: Alasan keterlambatan harus diisi 5 sampai 500 karakter.';
   end if;
 
   -- Jendela check-in QR persis sama dengan submit_qr_attendance & shiftConfig.js:
-  -- buka -10 menit sebelum jam mulai, tutup +30 menit setelah jam mulai (WITA).
+  -- gunakan checkin_open_time / checkin_close_time bila diatur, default -10 / +30 menit (WITA).
   v_start_min := extract(hour from v_shift.start_time)::integer * 60
     + extract(minute from v_shift.start_time)::integer;
-  v_open_min := greatest(0, v_start_min - 10);
-  v_close_min := least(1439, v_start_min + 30);
+  v_open_min := case
+    when v_shift.checkin_open_time is not null
+      then extract(hour from v_shift.checkin_open_time)::integer * 60
+        + extract(minute from v_shift.checkin_open_time)::integer
+    else greatest(0, v_start_min - 10)
+  end;
+  v_close_min := case
+    when v_shift.checkin_close_time is not null
+      then extract(hour from v_shift.checkin_close_time)::integer * 60
+        + extract(minute from v_shift.checkin_close_time)::integer
+    else least(1439, v_start_min + 30)
+  end;
   v_open_time := to_char(make_time(v_open_min / 60, v_open_min % 60, 0), 'HH24:MI');
   v_close_time := to_char(make_time(v_close_min / 60, v_close_min % 60, 0), 'HH24:MI');
   v_effective_end := case
@@ -2001,7 +2111,7 @@ set
 -- Aktifkan Realtime untuk sinkronisasi otomatis lintas perangkat
 do $$
 begin
-  alter publication supabase_realtime add table public.employees, public.attendance_records, public.leave_requests, public.device_change_requests, public.password_change_requests, public.late_checkin_requests;
+  alter publication supabase_realtime add table public.office_shifts, public.employees, public.attendance_records, public.leave_requests, public.device_change_requests, public.password_change_requests, public.late_checkin_requests;
 exception
   when duplicate_object then null;
 end $$;

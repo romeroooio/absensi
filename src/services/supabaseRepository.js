@@ -16,6 +16,12 @@ const PASSWORD_REQUEST_COLUMNS =
   'id, user_id, employee_id, employee_name, division, reason, status, decision_note, decided_at, expires_at, used_at, created_at';
 const LATE_REQUEST_COLUMNS =
   'id, user_id, employee_id, employee_name, division, attendance_date, office_id, office_name, shift_code, shift_label, requested_time, reason, status, decision_note, decided_by, decided_at, created_at';
+const OFFICE_SHIFT_COLUMNS =
+  'id, office_id, shift_code, label, start_time, end_time, weekend_end_time, is_active, checkin_open_time, checkin_close_time, checkout_open_time, weekend_checkout_open_time, checkout_close_time, sort_order';
+const OFFICE_SHIFT_LEGACY_WEEKEND_COLUMNS =
+  'id, office_id, shift_code, label, start_time, end_time, weekend_end_time, sort_order';
+const OFFICE_SHIFT_MINIMAL_COLUMNS =
+  'id, office_id, shift_code, label, start_time, end_time, sort_order';
 
 const ATTENDANCE_PAGE_SIZE = 1000;
 const ATTENDANCE_MAX_PAGES = 10;
@@ -72,6 +78,52 @@ function isMissingLateSchemaError(err) {
     msg.includes('decide_late_checkin_request') ||
     msg.includes('submit_late_checkin_request')
   );
+}
+
+function isMissingShiftWindowColumnsError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    err?.code === '42703' ||
+    msg.includes('is_active') ||
+    msg.includes('checkin_open_time') ||
+    msg.includes('checkin_close_time') ||
+    msg.includes('checkout_open_time') ||
+    msg.includes('weekend_checkout_open_time') ||
+    msg.includes('checkout_close_time')
+  );
+}
+
+function mapOfficeShiftFromDb(
+  row,
+  { hasWeekendEndColumn = true, hasCustomWindowColumns = true } = {}
+) {
+  return {
+    id: row.id,
+    officeId: row.office_id,
+    shiftCode: row.shift_code,
+    label: row.label,
+    startTime: row.start_time,
+    endTime: row.end_time,
+    ...(hasWeekendEndColumn ? { weekendEndTime: row.weekend_end_time || null } : {}),
+    ...(hasCustomWindowColumns
+      ? {
+          isActive: row.is_active !== false,
+          checkinOpenTime: row.checkin_open_time || null,
+          checkinCloseTime: row.checkin_close_time || null,
+          checkoutOpenTime: row.checkout_open_time || null,
+          weekendCheckoutOpenTime: row.weekend_checkout_open_time || null,
+          checkoutCloseTime: row.checkout_close_time || null,
+        }
+      : {
+          isActive: true,
+          checkinOpenTime: null,
+          checkinCloseTime: null,
+          checkoutOpenTime: null,
+          weekendCheckoutOpenTime: null,
+          checkoutCloseTime: null,
+        }),
+    sortOrder: row.sort_order,
+  };
 }
 
 function mapOfficeFromDb(row) {
@@ -337,16 +389,32 @@ export async function fetchOfficesAndShifts() {
   }
 
   let hasWeekendEndColumn = true;
+  let hasCustomWindowColumns = true;
   let shiftsRes = await client
     .from('office_shifts')
-    .select('id, office_id, shift_code, label, start_time, end_time, weekend_end_time, sort_order')
+    .select(OFFICE_SHIFT_COLUMNS)
     .order('sort_order', { ascending: true });
 
-  if (shiftsRes.error && shiftsRes.error.code === '42703') {
-    hasWeekendEndColumn = false;
+  if (
+    shiftsRes.error &&
+    (isMissingShiftWindowColumnsError(shiftsRes.error) || shiftsRes.error.code === '42501')
+  ) {
+    hasCustomWindowColumns = false;
     shiftsRes = await client
       .from('office_shifts')
-      .select('id, office_id, shift_code, label, start_time, end_time, sort_order')
+      .select(OFFICE_SHIFT_LEGACY_WEEKEND_COLUMNS)
+      .order('sort_order', { ascending: true });
+  }
+
+  if (
+    shiftsRes.error &&
+    (shiftsRes.error.code === '42703' || shiftsRes.error.code === '42501')
+  ) {
+    hasWeekendEndColumn = false;
+    hasCustomWindowColumns = false;
+    shiftsRes = await client
+      .from('office_shifts')
+      .select(OFFICE_SHIFT_MINIMAL_COLUMNS)
       .order('sort_order', { ascending: true });
   }
 
@@ -355,22 +423,56 @@ export async function fetchOfficesAndShifts() {
 
   const offices = (officesRes.data || []).map(mapOfficeFromDb);
 
-  const shifts = (shiftsRes.data || []).map((row) => ({
-    id: row.id,
-    officeId: row.office_id,
-    shiftCode: row.shift_code,
-    label: row.label,
-    startTime: row.start_time,
-    endTime: row.end_time,
-    ...(hasWeekendEndColumn ? { weekendEndTime: row.weekend_end_time || null } : {}),
-    sortOrder: row.sort_order,
-  }));
+  const shifts = (shiftsRes.data || []).map((row) =>
+    mapOfficeShiftFromDb(row, { hasWeekendEndColumn, hasCustomWindowColumns })
+  );
 
   return {
     offices,
     shifts,
     authMode: hasAuthenticatedSession ? 'auth' : 'anon',
   };
+}
+
+export async function upsertOfficeShiftInDb(payload) {
+  const client = assertClient();
+  const row = {
+    office_id: payload.officeId,
+    shift_code: payload.shiftCode,
+    label: payload.label,
+    start_time: payload.startTime,
+    end_time: payload.endTime,
+    weekend_end_time: payload.weekendEndTime || null,
+    is_active: payload.isActive !== false,
+    checkin_open_time: payload.checkinOpenTime || null,
+    checkin_close_time: payload.checkinCloseTime || null,
+    checkout_open_time: payload.checkoutOpenTime || null,
+    weekend_checkout_open_time: payload.weekendCheckoutOpenTime || null,
+    checkout_close_time: payload.checkoutCloseTime || null,
+    sort_order: Number(payload.sortOrder) || 0,
+  };
+
+  const { data, error } = await client
+    .from('office_shifts')
+    .upsert(row, { onConflict: 'office_id,shift_code' })
+    .select(OFFICE_SHIFT_COLUMNS)
+    .single();
+
+  if (error) {
+    if (isMissingShiftWindowColumnsError(error)) {
+      const err = new Error(
+        'Pengaturan jadwal shift belum siap di database. Jalankan migrasi terbaru lalu coba lagi.'
+      );
+      err.userFacing = true;
+      throw err;
+    }
+    throw error;
+  }
+
+  return mapOfficeShiftFromDb(data, {
+    hasWeekendEndColumn: true,
+    hasCustomWindowColumns: true,
+  });
 }
 
 export async function updateOfficeLocationInDb({
@@ -1229,6 +1331,7 @@ function nextRealtimeChannelName(prefix) {
 }
 
 export function subscribeToWorkspaceChanges({
+  onOfficeShiftsChange,
   onEmployeesChange,
   onAttendanceChange,
   onRequestsChange,
@@ -1239,6 +1342,11 @@ export function subscribeToWorkspaceChanges({
   const client = assertClient();
   const channel = client
     .channel(nextRealtimeChannelName('gsu-absensi-realtime'))
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'office_shifts' },
+      (payload) => onOfficeShiftsChange?.(buildRealtimeEvent(payload, mapOfficeShiftFromDb))
+    )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'employees' },
@@ -1284,6 +1392,7 @@ export function subscribeToWorkspaceChanges({
  * tidak relevan). RLS membatasi event ke data milik karyawan yang login.
  */
 export function subscribeToAbsenChanges({
+  onOfficeShiftsChange,
   onEmployeesChange,
   onAttendanceChange,
   onLateRequestsChange,
@@ -1291,6 +1400,11 @@ export function subscribeToAbsenChanges({
   const client = assertClient();
   const channel = client
     .channel(nextRealtimeChannelName('gsu-absen-realtime'))
+    .on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table: 'office_shifts' },
+      (payload) => onOfficeShiftsChange?.(buildRealtimeEvent(payload, mapOfficeShiftFromDb))
+    )
     .on(
       'postgres_changes',
       { event: '*', schema: 'public', table: 'employees' },

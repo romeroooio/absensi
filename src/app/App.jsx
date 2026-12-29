@@ -32,6 +32,7 @@ import {
   subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
   upsertAttendanceRecordToDb,
+  upsertOfficeShiftInDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from '../services/supabaseRepository.js';
 import { getPresentShiftLabel, getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
@@ -88,6 +89,23 @@ function upsertEmployeeRow(prev, row) {
   const exists = prev.some((emp) => emp.id === row.id);
   const next = exists ? prev.map((emp) => (emp.id === row.id ? row : emp)) : [...prev, row];
   return [...next].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function upsertOfficeShiftRow(prev, row) {
+  const exists = prev.some(
+    (item) =>
+      item.id === row.id ||
+      (item.officeId === row.officeId && item.shiftCode === row.shiftCode)
+  );
+  const next = exists
+    ? prev.map((item) =>
+        item.id === row.id ||
+        (item.officeId === row.officeId && item.shiftCode === row.shiftCode)
+          ? { ...item, ...row }
+          : item
+      )
+    : [...prev, row];
+  return [...next].sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
 }
 
 function sortAttendanceDesc(rows) {
@@ -530,6 +548,24 @@ export default function App() {
 
     if (isAbsenRoute) {
       const unsubscribeAbsen = subscribeToAbsenChanges({
+        onOfficeShiftsChange: (event) => {
+          if (event?.eventType === 'DELETE' && event.oldId) {
+            setOfficeShifts((prev) => removeById(prev, event.oldId));
+            return;
+          }
+          if (event?.record) {
+            setOfficeShifts((prev) => upsertOfficeShiftRow(prev, event.record));
+            return;
+          }
+          fetchOfficesAndShifts()
+            .then(({ offices: dbOffices, shifts: dbShifts, authMode }) => {
+              if (!active) return;
+              if (dbOffices.length > 0) setOffices(dbOffices);
+              setOfficeShifts(dbShifts);
+              officesLoadedAuthModeRef.current = authMode;
+            })
+            .catch(() => {});
+        },
         onEmployeesChange: (event) => {
           const profile = userProfileRef.current;
           if (!profile) return;
@@ -606,6 +642,23 @@ export default function App() {
     }
 
     const unsubscribeRealtime = subscribeToWorkspaceChanges({
+      onOfficeShiftsChange: (event) => {
+        if (event?.eventType === 'DELETE' && event.oldId) {
+          setOfficeShifts((prev) => removeById(prev, event.oldId));
+          return;
+        }
+        if (event?.record) {
+          setOfficeShifts((prev) => upsertOfficeShiftRow(prev, event.record));
+          return;
+        }
+        scheduleTableFallback('office_shifts', () =>
+          fetchOfficesAndShifts().then(({ offices: dbOffices, shifts: dbShifts, authMode }) => {
+            if (dbOffices.length > 0) setOffices(dbOffices);
+            setOfficeShifts(dbShifts);
+            officesLoadedAuthModeRef.current = authMode;
+          })
+        );
+      },
       onEmployeesChange: (event) => {
         if (event?.eventType === 'DELETE' && event.oldId) {
           setEmployees((prev) => removeById(prev, event.oldId));
@@ -1100,6 +1153,19 @@ export default function App() {
     }
   };
 
+  const handleSaveOfficeShift = async (payload) => {
+    try {
+      const saved = await upsertOfficeShiftInDb(payload);
+      setOfficeShifts((prev) => upsertOfficeShiftRow(prev, saved));
+      showToast(`Jadwal shift ${saved.label} berhasil disimpan.`);
+      return saved;
+    } catch (err) {
+      const mapped = toMappedError(err, 'Gagal menyimpan jadwal shift. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
+    }
+  };
+
   const handleCreateLeaveRequest = async (payload) => {
     try {
       const created = await createLeaveRequestInDb(payload);
@@ -1462,12 +1528,14 @@ export default function App() {
                     employees={employees}
                     attendanceRecords={attendanceRecords}
                     offices={offices}
+                    officeShifts={officeShifts}
                     onDecision={handleApprovalDecision}
                     onDeviceDecision={handleDeviceRequestDecision}
                     onPasswordDecision={handlePasswordRequestDecision}
                     onLateDecision={handleLateRequestDecision}
                     onSaveEmployee={handleSaveEmployee}
                     onUpdateOfficeLocation={handleUpdateOfficeLocation}
+                    onSaveOfficeShift={handleSaveOfficeShift}
                     onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   />
                 </Suspense>

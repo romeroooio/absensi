@@ -82,6 +82,9 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(listed.indexOf('20261233_lockdown_late_checkin_direct_writes.sql')).toBeLessThan(
       listed.indexOf('20261234_harden_late_request_validation.sql')
     );
+    expect(listed.indexOf('20261234_harden_late_request_validation.sql')).toBeLessThan(
+      listed.indexOf('20261235_custom_shift_windows.sql')
+    );
   });
 
   it('docs/SUPABASE_SETUP.md memuat urutan lengkap yang sama', () => {
@@ -98,13 +101,17 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(listed.indexOf('20261233_lockdown_late_checkin_direct_writes.sql')).toBeLessThan(
       listed.indexOf('20261234_harden_late_request_validation.sql')
     );
+    expect(listed.indexOf('20261234_harden_late_request_validation.sql')).toBeLessThan(
+      listed.indexOf('20261235_custom_shift_windows.sql')
+    );
   });
 
-  it('AGENTS.md mendokumentasikan migrasi 20261232, 20261233, dan 20261234', () => {
+  it('AGENTS.md mendokumentasikan migrasi 20261232, 20261233, 20261234, dan 20261235', () => {
     const agents = read('AGENTS.md');
     expect(agents).toContain('20261232_late_checkin_rpc_hardening.sql');
     expect(agents).toContain('20261233_lockdown_late_checkin_direct_writes.sql');
     expect(agents).toContain('20261234_harden_late_request_validation.sql');
+    expect(agents).toContain('20261235_custom_shift_windows.sql');
   });
 
   it('schema.sql memuat definisi terbaru (bukan tertinggal di 20261231/20261232)', () => {
@@ -114,20 +121,34 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(SCHEMA).toContain('LATE_REQUEST_EXPIRED');
     expect(SCHEMA).toContain('ATTENDANCE_CONFLICT');
     expect(SCHEMA).toContain('LEAVE_OVERLAP');
+    expect(SCHEMA).toContain('SHIFT_INACTIVE');
+    expect(SCHEMA).toContain('CHECKOUT_CLOSED');
   });
 
-  it('schema.sql sinkron dengan definisi RPC terbaru di migrasi 20261234', () => {
-    const latest = stripSqlComments(
+  it('schema.sql sinkron dengan definisi RPC terbaru di migrasi 20261234 dan 20261235', () => {
+    const latest20261234 = stripSqlComments(
       read('supabase/migrations/20261234_harden_late_request_validation.sql')
     );
-    const latestFns = extractFunctionBlocks(latest);
+    const fns20261234 = extractFunctionBlocks(latest20261234);
+    const leaveFromSchema = SCHEMA_FUNCTIONS.find((fn) => fn.name === 'decide_leave_request');
+    const leaveFromMigration = fns20261234.find((fn) => fn.name === 'decide_leave_request');
+    expect(leaveFromSchema).toBeTruthy();
+    expect(leaveFromMigration).toBeTruthy();
+    expect(leaveFromSchema.body.replace(/\s+/g, ' ').trim()).toBe(
+      leaveFromMigration.body.replace(/\s+/g, ' ').trim()
+    );
+
+    const latest20261235 = stripSqlComments(
+      read('supabase/migrations/20261235_custom_shift_windows.sql')
+    );
+    const fns20261235 = extractFunctionBlocks(latest20261235);
     for (const name of [
-      'decide_leave_request',
+      'submit_qr_attendance',
       'decide_late_checkin_request',
       'submit_late_checkin_request',
     ]) {
       const fromSchema = SCHEMA_FUNCTIONS.find((fn) => fn.name === name);
-      const fromMigration = latestFns.find((fn) => fn.name === name);
+      const fromMigration = fns20261235.find((fn) => fn.name === name);
       expect(fromSchema, name).toBeTruthy();
       expect(fromMigration, name).toBeTruthy();
       expect(fromSchema.body.replace(/\s+/g, ' ').trim(), name).toBe(
@@ -403,6 +424,61 @@ describe('penguatan validasi Izin Terlambat & konflik cuti (20261234)', () => {
     expect(approvalBranch).toContain('ATTENDANCE_CONFLICT');
     const rejectBranch = fn.body.slice(fn.body.indexOf('if v_decision = Disetujui and v_request.type'));
     expect(rejectBranch).not.toContain('ATTENDANCE_CONFLICT');
+  });
+});
+
+describe('pengaturan jadwal shift & jendela kustom (20261235)', () => {
+  const migration = stripSqlComments(
+    read('supabase/migrations/20261235_custom_shift_windows.sql')
+  );
+  const functions = extractFunctionBlocks(migration);
+
+  it('menambah kolom opsional, constraint, grant kolom anon, dan realtime', () => {
+    for (const col of [
+      'is_active',
+      'checkin_open_time',
+      'checkin_close_time',
+      'checkout_open_time',
+      'weekend_checkout_open_time',
+      'checkout_close_time',
+    ]) {
+      expect(migration, col).toContain(col);
+      expect(SCHEMA, col).toContain(col);
+    }
+    expect(migration).toContain('office_shifts_time_order_check');
+    expect(migration).toContain('office_shifts_checkin_window_check');
+    expect(migration).toContain('office_shifts_checkout_window_check');
+    expect(migration).toMatch(/grant select\s*\([\s\S]*?checkout_close_time[\s\S]*?\)\s*on public\.office_shifts to anon/i);
+    expect(migration).toMatch(/alter publication supabase_realtime add table public\.office_shifts/i);
+    expect(SCHEMA).toMatch(/alter publication supabase_realtime add table public\.office_shifts/i);
+  });
+
+  it('submit_qr_attendance menghapus toleransi -20 menit, dukung SHIFT_INACTIVE & CHECKOUT_CLOSED', () => {
+    const fn = functions.find((item) => item.name === 'submit_qr_attendance');
+    expect(fn).toBeTruthy();
+    expect(fn.body).not.toContain('v_end_min - 20');
+    expect(fn.body).toContain('SHIFT_INACTIVE');
+    expect(fn.body).toContain('CHECKOUT_CLOSED');
+    expect(fn.body).toContain('weekend_checkout_open_time');
+    expect(fn.body).toContain('checkout_open_time');
+    expect(fn.body).toContain('checkout_close_time');
+    expect(fn.body).toContain('checkin_open_time');
+    expect(fn.body).toContain('checkin_close_time');
+  });
+
+  it('submit_late_checkin_request menolak shift nonaktif dan memakai jendela kustom', () => {
+    const fn = functions.find((item) => item.name === 'submit_late_checkin_request');
+    expect(fn).toBeTruthy();
+    expect(fn.body).toContain('SHIFT_INACTIVE');
+    expect(fn.body).toContain('checkin_open_time');
+    expect(fn.body).toContain('checkin_close_time');
+  });
+
+  it('decide_late_checkin_request memakai checkin_close_time saat validasi ulang', () => {
+    const fn = functions.find((item) => item.name === 'decide_late_checkin_request');
+    expect(fn).toBeTruthy();
+    expect(fn.body).toContain('checkin_close_time');
+    expect(fn.body).not.toContain('SHIFT_INACTIVE');
   });
 });
 

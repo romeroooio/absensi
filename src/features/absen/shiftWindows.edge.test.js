@@ -32,7 +32,7 @@ describe('jendela check-in & check-out untuk seluruh shift resmi 6 kantor', () =
     const shifts = getShiftsForOffice(office.id, []);
 
     for (const shift of shifts) {
-      it(`${office.id}/${shift.code}: buka -10, tutup +30, check-out buka -20 (Senin)`, () => {
+      it(`${office.id}/${shift.code}: buka -10, tutup +30, check-out tepat di jam selesai (Senin)`, () => {
         const start = toMinutes(shift.startTime);
         const end = toMinutes(shift.checkoutTime);
         const open = start - CHECKIN_OPEN_BEFORE_MINUTES;
@@ -87,24 +87,24 @@ describe('akhir pekan Tanjung Benoa & override DB', () => {
   ];
 
   for (const day of [SATURDAY, SUNDAY]) {
-    it(`Tanjung Benoa ${day.day} Des: check-out buka 21:40 & label 22.00`, () => {
+    it(`Tanjung Benoa ${day.day} Des: check-out buka 22:00 & label 22.00`, () => {
       const shifts = getShiftsForOffice('tanjung-benoa', dbShifts, witaDate(day, 10, 0));
       for (const shift of shifts) {
         expect(shift.checkoutTime).toBe('22:00');
         expect(shift.label).toContain('22.00');
-        expect(getCheckoutAvailability(shift, witaDate(day, 21, 39), 'tanjung-benoa', dbShifts).canCheckout).toBe(false);
-        expect(getCheckoutAvailability(shift, witaDate(day, 21, 40), 'tanjung-benoa', dbShifts).canCheckout).toBe(true);
+        expect(getCheckoutAvailability(shift, witaDate(day, 21, 59), 'tanjung-benoa', dbShifts).canCheckout).toBe(false);
+        expect(getCheckoutAvailability(shift, witaDate(day, 22, 0), 'tanjung-benoa', dbShifts).canCheckout).toBe(true);
         expect(getCheckoutAvailability(shift, witaDate(day, 23, 59), 'tanjung-benoa', dbShifts).canCheckout).toBe(true);
       }
     });
   }
 
-  it('hari kerja Tanjung Benoa memakai 23:00 dan buka 22:40', () => {
+  it('hari kerja Tanjung Benoa memakai 23:00 dan buka 23:00', () => {
     const shifts = getShiftsForOffice('tanjung-benoa', dbShifts, witaDate(MONDAY, 10, 0));
     for (const shift of shifts) {
       expect(shift.checkoutTime).toBe('23:00');
-      expect(getCheckoutAvailability(shift, witaDate(MONDAY, 22, 39), 'tanjung-benoa', dbShifts).canCheckout).toBe(false);
-      expect(getCheckoutAvailability(shift, witaDate(MONDAY, 22, 40), 'tanjung-benoa', dbShifts).canCheckout).toBe(true);
+      expect(getCheckoutAvailability(shift, witaDate(MONDAY, 22, 59), 'tanjung-benoa', dbShifts).canCheckout).toBe(false);
+      expect(getCheckoutAvailability(shift, witaDate(MONDAY, 23, 0), 'tanjung-benoa', dbShifts).canCheckout).toBe(true);
     }
   });
 
@@ -123,8 +123,27 @@ describe('akhir pekan Tanjung Benoa & override DB', () => {
     expect(getCheckInAvailability('pagi', witaDate(MONDAY, 8, 50), 'sanur', shifted).canCheckIn).toBe(true);
     expect(getCheckInAvailability('pagi', witaDate(MONDAY, 9, 30), 'sanur', shifted).canCheckIn).toBe(true);
     expect(getCheckInAvailability('pagi', witaDate(MONDAY, 9, 31), 'sanur', shifted).canCheckIn).toBe(false);
-    expect(getCheckoutAvailability('pagi', witaDate(MONDAY, 16, 39), 'sanur', shifted).canCheckout).toBe(false);
-    expect(getCheckoutAvailability('pagi', witaDate(MONDAY, 16, 40), 'sanur', shifted).canCheckout).toBe(true);
+    expect(getCheckoutAvailability('pagi', witaDate(MONDAY, 16, 59), 'sanur', shifted).canCheckout).toBe(false);
+    expect(getCheckoutAvailability('pagi', witaDate(MONDAY, 17, 0), 'sanur', shifted).canCheckout).toBe(true);
+  });
+
+  it('shift nonaktif tetap bisa check-out bagi karyawan yang sudah check-in', () => {
+    const closedShift = [
+      {
+        officeId: 'sanur',
+        shiftCode: 'pagi',
+        label: 'Pagi (07.00–15.00)',
+        startTime: '07:00:00',
+        endTime: '15:00:00',
+        isActive: false,
+      },
+    ];
+    expect(getCheckInAvailability('pagi', witaDate(MONDAY, 7, 0), 'sanur', closedShift).reason).toBe(
+      'inactive'
+    );
+    expect(
+      getCheckoutAvailability('pagi', witaDate(MONDAY, 15, 0), 'sanur', closedShift).canCheckout
+    ).toBe(true);
   });
 
   it('office tanpa shift mengembalikan availability yang aman', () => {

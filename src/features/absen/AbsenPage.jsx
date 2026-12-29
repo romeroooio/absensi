@@ -1391,15 +1391,19 @@ export default function AbsenPage({
   };
 
   const renderCheckInForm = () => {
+    const noActiveShifts = availableShifts.length === 0;
     const shiftAvailabilities = availableShifts.map((shift) => ({
       shift,
       availability: getCheckInAvailability(shift, now, office.id, officeShifts),
     }));
     const hasAnyOpenShift = shiftAvailabilities.some((item) => item.availability.canCheckIn);
-    const allShiftsClosed = availableShifts.length > 0 && !hasAnyOpenShift;
+    const allShiftsClosed = noActiveShifts || (availableShifts.length > 0 && !hasAnyOpenShift);
 
     const selectedShiftObj =
-      office && shiftCode ? getShiftByCode(office.id, shiftCode, officeShifts, now) : null;
+      office && shiftCode
+        ? availableShifts.find((shift) => shift.id === shiftCode || shift.code === shiftCode) ||
+          getShiftByCode(office.id, shiftCode, officeShifts, now)
+        : null;
     const checkInAvailability = selectedShiftObj
       ? getCheckInAvailability(selectedShiftObj, now, office.id, officeShifts)
       : null;
@@ -1418,7 +1422,13 @@ export default function AbsenPage({
     let officeClosedBanner = null;
     let officeClosedOpenTime = null;
     let officeClosedCountdownMinutes = null;
-    if (allShiftsClosed && !selectedShiftObj) {
+    if (noActiveShifts) {
+      officeClosedBanner = {
+        tone: 'waiting',
+        title: 'Semua Shift Sedang Ditutup',
+        message: `Saat ini tidak ada shift aktif yang dibuka di ${office.name}. Hubungi Manajer/HR bila ada perubahan jadwal.`,
+      };
+    } else if (allShiftsClosed && !selectedShiftObj) {
       const tooEarlyItems = shiftAvailabilities.filter(
         (item) => item.availability.reason === 'too_early' && item.availability.openTime
       );
@@ -1444,7 +1454,7 @@ export default function AbsenPage({
         officeClosedBanner = {
           tone: 'closed',
           title: 'Batas Waktu Check-in Sudah Tutup',
-          message: `Semua shift di ${office.name} sudah melewati batas waktu check-in hari ini (maksimal 30 menit setelah jam mulai). Pilih shift Anda di bawah ini untuk mengajukan Izin Terlambat ke Manajer/HR.`,
+          message: `Semua shift di ${office.name} sudah melewati batas waktu check-in hari ini. Pilih shift Anda di bawah ini untuk mengajukan Izin Terlambat ke Manajer/HR.`,
         };
       }
     }
@@ -1507,7 +1517,8 @@ export default function AbsenPage({
           isCheckInClosed ? (
             <div
               className={
-                checkInAvailability.reason === 'too_early'
+                checkInAvailability.reason === 'too_early' ||
+                checkInAvailability.reason === 'inactive'
                   ? 'absen-warning-banner'
                   : 'absen-error-banner'
               }
@@ -1519,7 +1530,9 @@ export default function AbsenPage({
                 <h2>
                   {checkInAvailability.reason === 'too_early'
                     ? 'Waktu Check-in Belum Dibuka'
-                    : 'Batas Waktu Check-in Sudah Tutup'}
+                    : checkInAvailability.reason === 'inactive'
+                      ? 'Shift Sedang Ditutup'
+                      : 'Batas Waktu Check-in Sudah Tutup'}
                 </h2>
                 <p>{checkInAvailability.message}</p>
                 {selectedCountdownMinutes > 0 && (
@@ -1634,7 +1647,7 @@ export default function AbsenPage({
                 </span>
               </div>
               <p className="absen-late-hint">
-                Check-in mandiri melewati 30 menit sudah terkunci. Kirim pengajuan ini agar
+                Batas waktu check-in mandiri sudah lewat. Kirim pengajuan ini agar
                 Manajer/HR dapat menyetujui dan mencatat status <strong>Terlambat</strong>.
               </p>
 
@@ -1776,7 +1789,9 @@ export default function AbsenPage({
               : submittingAction
                 ? 'Menyimpan...'
                 : !availability.canCheckout
-                  ? 'Check-out (Belum Dibuka)'
+                  ? availability.reason === 'closed'
+                    ? 'Check-out (Sudah Tutup)'
+                    : 'Check-out (Belum Dibuka)'
                   : isGeofenceRequired && geoState.status !== 'inside'
                     ? getGeoLockedButtonLabel(geoState)
                     : 'Check-out Sekarang'}

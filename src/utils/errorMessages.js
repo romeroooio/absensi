@@ -22,14 +22,18 @@ const RPC_CODE_MESSAGES = {
     'Anda berada di luar area kantor. Mendekat ke area kantor lalu tekan "Perbarui Lokasi". Bila sudah di area kantor, hubungi Manajer/HR.',
   CHECKIN_NOT_OPEN: 'Waktu check-in shift ini belum dibuka. Lihat jam buka pada halaman ini.',
   CHECKIN_CLOSED:
-    'Batas waktu check-in shift ini sudah lewat 30 menit. Silakan ajukan Izin Terlambat dari halaman ini agar ditinjau Manajer/HR.',
+    'Batas waktu check-in shift ini sudah tutup. Silakan ajukan Izin Terlambat dari halaman ini agar ditinjau Manajer/HR.',
   CHECKOUT_LOCKED: 'Check-out belum dibuka. Lihat jam tersedia pada halaman ini.',
+  CHECKOUT_CLOSED:
+    'Batas waktu check-out shift ini sudah tutup. Hubungi Manajer/HR untuk bantuan pencatatan.',
   ALREADY_CHECKED_IN: 'Anda sudah check-in hari ini. Silakan lanjutkan check-out pada jam yang tersedia.',
   ALREADY_CHECKED_OUT: 'Check-out hari ini sudah tercatat sebelumnya.',
   CHECKIN_NOT_FOUND: 'Data check-in hari ini belum ditemukan. Hubungi Manajer/HR untuk bantuan.',
   OFFICE_MISMATCH:
     'Check-in hari ini tercatat di kantor lain, jadi absensi tidak dapat dilakukan dari QR ini. Pindai QR di kantor tempat Anda check-in.',
   SHIFT_INVALID: 'Shift tidak tersedia untuk kantor ini. Periksa pilihan shift atau hubungi Manajer/HR.',
+  SHIFT_INACTIVE:
+    'Shift ini sedang ditutup sementara oleh Manajer/HR. Pilih shift lain yang aktif atau hubungi Manajer/HR.',
   OFFICE_INVALID: 'Kantor dari QR ini tidak dikenali. Pindai ulang QR resmi kantor Anda.',
   NO_EMPLOYEE: 'Akun Anda belum terhubung ke profil karyawan. Hubungi Manajer/HR.',
   ACTION_INVALID: 'Aksi absensi tidak valid. Muat ulang halaman lalu coba lagi.',

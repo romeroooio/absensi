@@ -3,7 +3,53 @@ import { getWitaParts } from '../../services/attendanceService.js';
 export const CHECKIN_OPEN_BEFORE_MINUTES = 10;
 export const CHECKIN_CLOSE_AFTER_MINUTES = 30;
 export const LATE_GRACE_MINUTES = 30;
-export const CHECKOUT_EARLY_TOLERANCE_MINUTES = 20;
+export const CHECKOUT_EARLY_TOLERANCE_MINUTES = 0;
+
+export const SHIFT_CODE_META = {
+  pagi: {
+    code: 'pagi',
+    name: 'Pagi',
+    sortOrder: 1,
+    defaultStartTime: '08:00',
+    defaultEndTime: '16:00',
+  },
+  mid: {
+    code: 'mid',
+    name: 'Mid',
+    sortOrder: 2,
+    defaultStartTime: '10:00',
+    defaultEndTime: '18:00',
+  },
+  sore: {
+    code: 'sore',
+    name: 'Sore',
+    sortOrder: 3,
+    defaultStartTime: '15:00',
+    defaultEndTime: '22:00',
+  },
+  'pagi-sore': {
+    code: 'pagi-sore',
+    name: 'Pagi dan Sore',
+    sortOrder: 4,
+    defaultStartTime: '08:00',
+    defaultEndTime: '22:00',
+  },
+};
+
+function normalizeHHMM(value) {
+  if (!value) return null;
+  const trimmed = String(value).trim().slice(0, 5);
+  return /^\d{2}:\d{2}$/.test(trimmed) ? trimmed : null;
+}
+
+export function buildShiftLabel(shiftCode, startTime, endTime) {
+  const meta = SHIFT_CODE_META[shiftCode];
+  const name = meta ? meta.name : String(shiftCode || '').trim();
+  const start = normalizeHHMM(startTime);
+  const end = normalizeHHMM(endTime);
+  if (!start || !end) return name;
+  return `${name} (${start.replace(':', '.')}–${end.replace(':', '.')})`;
+}
 
 export const OFFICE_LIST = [
   { id: 'tanah-lot-1', name: 'Tanah Lot 1' },
@@ -114,22 +160,47 @@ export function isWitaWeekend(dateObj = new Date()) {
 
 function resolveShiftForDate(shift, dateObj = new Date()) {
   if (!shift) return null;
-  const weekendEnd = shift.weekendCheckoutTime
-    ? String(shift.weekendCheckoutTime).slice(0, 5)
-    : null;
-  if (weekendEnd && isWitaWeekend(dateObj)) {
-    const endDisplay = weekendEnd.replace(':', '.');
-    const updatedLabel = String(shift.label || '').replace(/–\d{2}\.\d{2}\)/, `–${endDisplay})`);
-    return {
-      ...shift,
-      checkoutTime: weekendEnd,
-      label: updatedLabel,
-    };
-  }
-  return shift;
+  const isWeekend = isWitaWeekend(dateObj);
+  const weekendEnd = normalizeHHMM(shift.weekendCheckoutTime);
+  const checkinOpenTime = normalizeHHMM(shift.checkinOpenTime);
+  const checkinCloseTime = normalizeHHMM(shift.checkinCloseTime);
+  const checkoutOpenTime = normalizeHHMM(shift.checkoutOpenTime);
+  const weekendCheckoutOpenTime = normalizeHHMM(shift.weekendCheckoutOpenTime);
+  const checkoutCloseTime = normalizeHHMM(shift.checkoutCloseTime);
+  const baseCheckoutTime = normalizeHHMM(shift.checkoutTime);
+  const effectiveCheckoutTime = weekendEnd && isWeekend ? weekendEnd : baseCheckoutTime;
+  const updatedLabel =
+    weekendEnd && isWeekend
+      ? String(shift.label || '').replace(/–\d{2}\.\d{2}\)/, `–${weekendEnd.replace(':', '.')})`)
+      : shift.label;
+  const effectiveCheckoutOpenTime =
+    isWeekend && weekendCheckoutOpenTime
+      ? weekendCheckoutOpenTime
+      : isWeekend && weekendEnd
+        ? weekendEnd
+        : checkoutOpenTime || effectiveCheckoutTime;
+
+  return {
+    ...shift,
+    isActive: shift.isActive !== false,
+    checkoutTime: effectiveCheckoutTime,
+    ...(weekendEnd ? { weekendCheckoutTime: weekendEnd } : {}),
+    checkinOpenTime,
+    checkinCloseTime,
+    checkoutOpenTime,
+    weekendCheckoutOpenTime,
+    checkoutCloseTime,
+    effectiveCheckoutOpenTime,
+    label: updatedLabel,
+  };
 }
 
-export function getShiftsForOffice(officeId, dbShifts = [], nowDate = new Date()) {
+export function getShiftsForOffice(
+  officeId,
+  dbShifts = [],
+  nowDate = new Date(),
+  { includeInactive = false } = {}
+) {
   if (!officeId) return [];
   const localShifts = OFFICE_SHIFTS_BY_OFFICE[officeId] || [];
   const matchingDbShifts = Array.isArray(dbShifts)
@@ -137,36 +208,50 @@ export function getShiftsForOffice(officeId, dbShifts = [], nowDate = new Date()
     : [];
 
   if (matchingDbShifts.length > 0) {
-    return matchingDbShifts.map((shift) => {
+    const resolved = matchingDbShifts.map((shift) => {
       const localMatch = localShifts.find(
         (item) => item.code === shift.shiftCode || item.id === shift.shiftCode
       );
       const weekendCheckoutTime =
         shift.weekendEndTime !== undefined
-          ? shift.weekendEndTime
-            ? String(shift.weekendEndTime).slice(0, 5)
-            : null
+          ? normalizeHHMM(shift.weekendEndTime)
           : localMatch?.weekendCheckoutTime || null;
       return resolveShiftForDate(
         {
           id: shift.shiftCode,
           code: shift.shiftCode,
           label: shift.label,
-          startTime: String(shift.startTime || '').slice(0, 5),
-          checkoutTime: String(shift.endTime || '').slice(0, 5),
+          startTime: normalizeHHMM(shift.startTime) || '',
+          checkoutTime: normalizeHHMM(shift.endTime) || '',
+          isActive: shift.isActive !== false,
+          checkinOpenTime: normalizeHHMM(shift.checkinOpenTime),
+          checkinCloseTime: normalizeHHMM(shift.checkinCloseTime),
+          checkoutOpenTime: normalizeHHMM(shift.checkoutOpenTime),
+          weekendCheckoutOpenTime: normalizeHHMM(shift.weekendCheckoutOpenTime),
+          checkoutCloseTime: normalizeHHMM(shift.checkoutCloseTime),
           ...(weekendCheckoutTime ? { weekendCheckoutTime } : {}),
         },
         nowDate
       );
     });
+    return includeInactive ? resolved : resolved.filter((shift) => shift.isActive !== false);
   }
 
-  return localShifts.map((shift) => resolveShiftForDate(shift, nowDate));
+  const resolvedLocal = localShifts.map((shift) => resolveShiftForDate(shift, nowDate));
+  return includeInactive
+    ? resolvedLocal
+    : resolvedLocal.filter((shift) => shift.isActive !== false);
 }
 
-export function getShiftByCode(officeId, shiftCode, dbShifts = [], nowDate = new Date()) {
+export function getShiftByCode(
+  officeId,
+  shiftCode,
+  dbShifts = [],
+  nowDate = new Date(),
+  { includeInactive = true } = {}
+) {
   if (!officeId || !shiftCode) return null;
-  const shifts = getShiftsForOffice(officeId, dbShifts, nowDate);
+  const shifts = getShiftsForOffice(officeId, dbShifts, nowDate, { includeInactive });
   return shifts.find((shift) => shift.id === shiftCode || shift.code === shiftCode) || null;
 }
 
@@ -206,8 +291,8 @@ export function getCheckInAvailability(
 ) {
   const shift =
     shiftOrCode && typeof shiftOrCode === 'object'
-      ? shiftOrCode
-      : getShiftByCode(officeId, shiftOrCode, dbShifts);
+      ? resolveShiftForDate(shiftOrCode, nowDate)
+      : getShiftByCode(officeId, shiftOrCode, dbShifts, nowDate, { includeInactive: true });
 
   if (!shift || !shift.startTime) {
     return {
@@ -219,10 +304,26 @@ export function getCheckInAvailability(
     };
   }
 
+  if (shift.isActive === false) {
+    return {
+      canCheckIn: false,
+      reason: 'inactive',
+      openTime: null,
+      closeTime: null,
+      message: 'Shift ini sedang ditutup oleh Manajer/HR.',
+    };
+  }
+
   const [startH, startM] = String(shift.startTime).split(':').map(Number);
   const startMinutes = startH * 60 + startM;
-  const openMinutes = Math.max(0, startMinutes - CHECKIN_OPEN_BEFORE_MINUTES);
-  const closeMinutes = Math.min(23 * 60 + 59, startMinutes + CHECKIN_CLOSE_AFTER_MINUTES);
+  const customOpen = normalizeHHMM(shift.checkinOpenTime);
+  const customClose = normalizeHHMM(shift.checkinCloseTime);
+  const openMinutes = customOpen
+    ? Number(customOpen.slice(0, 2)) * 60 + Number(customOpen.slice(3, 5))
+    : Math.max(0, startMinutes - CHECKIN_OPEN_BEFORE_MINUTES);
+  const closeMinutes = customClose
+    ? Number(customClose.slice(0, 2)) * 60 + Number(customClose.slice(3, 5))
+    : Math.min(23 * 60 + 59, startMinutes + CHECKIN_CLOSE_AFTER_MINUTES);
   const { hour: nowHour, minute: nowMinute } = getWitaParts(nowDate);
   const nowMinutes = nowHour * 60 + nowMinute;
 
@@ -247,7 +348,7 @@ export function getCheckInAvailability(
       reason: 'closed',
       openTime,
       closeTime,
-      message: `Check-in shift ${shift.label} ditutup pukul ${closeDisplay} (maksimal ${CHECKIN_CLOSE_AFTER_MINUTES} menit setelah jam mulai). Ajukan Izin Terlambat untuk persetujuan HR.`,
+      message: `Check-in shift ${shift.label} ditutup pukul ${closeDisplay}. Ajukan Izin Terlambat untuk persetujuan HR.`,
     };
   }
 
@@ -264,7 +365,7 @@ export function getCheckoutAvailability(shiftOrCode, nowDate = new Date(), offic
   const shift =
     shiftOrCode && typeof shiftOrCode === 'object'
       ? resolveShiftForDate(shiftOrCode, nowDate)
-      : getShiftByCode(officeId, shiftOrCode, dbShifts, nowDate);
+      : getShiftByCode(officeId, shiftOrCode, dbShifts, nowDate, { includeInactive: true });
 
   if (!shift || !shift.checkoutTime) {
     return {
@@ -272,34 +373,56 @@ export function getCheckoutAvailability(shiftOrCode, nowDate = new Date(), offic
       reason: 'schedule_pending',
       checkoutTime: null,
       unlockTime: null,
+      closeTime: null,
       message: 'Jadwal check-out untuk shift ini tidak tersedia.',
     };
   }
 
-  const [targetH, targetM] = String(shift.checkoutTime).split(':').map(Number);
   const { hour: nowHour, minute: nowMinute } = getWitaParts(nowDate);
   const nowMinutes = nowHour * 60 + nowMinute;
-  const targetMinutes = targetH * 60 + targetM;
-  const unlockMinutes = Math.max(0, targetMinutes - CHECKOUT_EARLY_TOLERANCE_MINUTES);
+  const unlockSource = normalizeHHMM(shift.effectiveCheckoutOpenTime || shift.checkoutTime);
+  const [unlockH, unlockM] = String(unlockSource || shift.checkoutTime).split(':').map(Number);
+  const rawUnlockMinutes = unlockH * 60 + unlockM;
+  const unlockMinutes = Math.max(0, rawUnlockMinutes - CHECKOUT_EARLY_TOLERANCE_MINUTES);
+  const customClose = normalizeHHMM(shift.checkoutCloseTime);
+  const closeMinutes = customClose
+    ? Number(customClose.slice(0, 2)) * 60 + Number(customClose.slice(3, 5))
+    : 23 * 60 + 59;
   const unlockTime = formatMinutesHHMM(unlockMinutes);
+  const closeTime = formatMinutesHHMM(closeMinutes);
   const unlockDisplay = formatMinutesDisplay(unlockMinutes);
-  const targetDisplay = String(shift.checkoutTime).slice(0, 5).replace(':', '.');
+  const closeDisplay = formatMinutesDisplay(closeMinutes);
 
-  if (nowMinutes >= unlockMinutes) {
+  if (nowMinutes < unlockMinutes) {
     return {
-      canCheckout: true,
-      reason: 'ready',
+      canCheckout: false,
+      reason: 'locked_until_time',
       checkoutTime: shift.checkoutTime,
       unlockTime,
-      message: `Check-out sudah tersedia sejak pukul ${unlockDisplay} (toleransi ${CHECKOUT_EARLY_TOLERANCE_MINUTES} menit sebelum pukul ${targetDisplay}).`,
+      closeTime,
+      message: `Tombol Check-out terkunci sampai pukul ${unlockDisplay} WITA.`,
+    };
+  }
+
+  if (nowMinutes > closeMinutes) {
+    return {
+      canCheckout: false,
+      reason: 'closed',
+      checkoutTime: shift.checkoutTime,
+      unlockTime,
+      closeTime,
+      message: `Batas waktu check-out shift ini sudah tutup pukul ${closeDisplay} WITA. Hubungi Manajer/HR.`,
     };
   }
 
   return {
-    canCheckout: false,
-    reason: 'locked_until_time',
+    canCheckout: true,
+    reason: 'ready',
     checkoutTime: shift.checkoutTime,
     unlockTime,
-    message: `Tombol Check-out terkunci sampai pukul ${unlockDisplay} (${CHECKOUT_EARLY_TOLERANCE_MINUTES} menit sebelum pukul ${targetDisplay}).`,
+    closeTime,
+    message: customClose
+      ? `Check-out tersedia pukul ${unlockDisplay}–${closeDisplay} WITA.`
+      : `Check-out sudah tersedia sejak pukul ${unlockDisplay} WITA.`,
   };
 }
