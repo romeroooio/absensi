@@ -20,7 +20,7 @@ import {
 
 describe('shift window constants', () => {
   it('exposes the agreed check-in/check-out tolerances', () => {
-    expect(CHECKIN_OPEN_BEFORE_MINUTES).toBe(10);
+    expect(CHECKIN_OPEN_BEFORE_MINUTES).toBe(30);
     expect(CHECKIN_CLOSE_AFTER_MINUTES).toBe(30);
     expect(LATE_GRACE_MINUTES).toBe(30);
     expect(CHECKOUT_EARLY_TOLERANCE_MINUTES).toBe(0);
@@ -39,7 +39,7 @@ describe('buildShiftLabel', () => {
 });
 
 describe('getShiftsForOffice', () => {
-  it('returns exactly the sore 11:00-19:00 shift for tanah-lot-2 without DB shifts', () => {
+  it('returns sore 11:00-19:00 with checkoutOpenTime 18:40 for tanah-lot-2 without DB shifts', () => {
     const shifts = getShiftsForOffice('tanah-lot-2', []);
     expect(shifts).toHaveLength(1);
     expect(shifts[0]).toMatchObject({
@@ -47,6 +47,45 @@ describe('getShiftsForOffice', () => {
       code: 'sore',
       startTime: '11:00',
       checkoutTime: '19:00',
+      checkoutOpenTime: '18:40',
+      effectiveCheckoutOpenTime: '18:40',
+    });
+    expect(
+      getCheckInAvailability('sore', new Date('2026-12-21T02:29:00Z'), 'tanah-lot-2', []).reason
+    ).toBe('too_early');
+    expect(
+      getCheckInAvailability('sore', new Date('2026-12-21T02:30:00Z'), 'tanah-lot-2', []).canCheckIn
+    ).toBe(true);
+    expect(
+      getCheckInAvailability('sore', new Date('2026-12-21T03:30:00Z'), 'tanah-lot-2', []).canCheckIn
+    ).toBe(true);
+    expect(
+      getCheckInAvailability('sore', new Date('2026-12-21T03:31:00Z'), 'tanah-lot-2', []).reason
+    ).toBe('closed');
+    expect(
+      getCheckoutAvailability('sore', new Date('2026-12-21T10:39:00Z'), 'tanah-lot-2', []).canCheckout
+    ).toBe(false);
+    expect(
+      getCheckoutAvailability('sore', new Date('2026-12-21T10:40:00Z'), 'tanah-lot-2', []).canCheckout
+    ).toBe(true);
+  });
+
+  it('matches official updated schedules for ks-square, semat, and sanur', () => {
+    expect(getShiftByCode('ks-square', 'sore', [])).toMatchObject({
+      startTime: '14:30',
+      checkoutTime: '22:00',
+    });
+    expect(getShiftByCode('semat', 'sore', [])).toMatchObject({
+      startTime: '15:30',
+      checkoutTime: '23:00',
+    });
+    expect(getShiftByCode('semat', 'mid', [])).toMatchObject({
+      startTime: '10:00',
+      checkoutTime: '18:00',
+    });
+    expect(getShiftByCode('sanur', 'pagi', [])).toMatchObject({
+      startTime: '07:00',
+      checkoutTime: '15:00',
     });
   });
 
@@ -165,16 +204,16 @@ describe('resolveOfficeFromLocation', () => {
 });
 
 describe('getCheckInAvailability for tanah-lot-1 pagi', () => {
-  it('is too early at 07:49 WITA (2026-12-18T23:49Z)', () => {
-    const result = getCheckInAvailability('pagi', new Date('2026-12-18T23:49:00Z'), 'tanah-lot-1', []);
+  it('is too early at 07:29 WITA (2026-12-18T23:29Z)', () => {
+    const result = getCheckInAvailability('pagi', new Date('2026-12-18T23:29:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckIn).toBe(false);
     expect(result.reason).toBe('too_early');
-    expect(result.openTime).toBe('07:50');
+    expect(result.openTime).toBe('07:30');
     expect(result.closeTime).toBe('08:30');
   });
 
-  it('opens at 07:50 WITA (2026-12-18T23:50Z), ten minutes before start', () => {
-    const result = getCheckInAvailability('pagi', new Date('2026-12-18T23:50:00Z'), 'tanah-lot-1', []);
+  it('opens at 07:30 WITA (2026-12-18T23:30Z), thirty minutes before start', () => {
+    const result = getCheckInAvailability('pagi', new Date('2026-12-18T23:30:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckIn).toBe(true);
     expect(result.reason).toBe('ready');
   });
@@ -198,7 +237,7 @@ describe('getCheckInAvailability for tanah-lot-1 pagi', () => {
       new Date('2026-12-19T02:00:00Z')
     );
     expect(result.canCheckIn).toBe(true);
-    expect(result.openTime).toBe('09:50');
+    expect(result.openTime).toBe('09:30');
     expect(result.closeTime).toBe('10:30');
 
     const missing = getCheckInAvailability('tidak-ada', new Date(), 'semat', []);
@@ -208,15 +247,15 @@ describe('getCheckInAvailability for tanah-lot-1 pagi', () => {
 });
 
 describe('getCheckoutAvailability', () => {
-  it('stays locked at 15:59 WITA (2026-12-19T07:59Z)', () => {
-    const result = getCheckoutAvailability('pagi', new Date('2026-12-19T07:59:00Z'), 'tanah-lot-1', []);
+  it('stays locked at 15:29 WITA (2026-12-19T07:29Z)', () => {
+    const result = getCheckoutAvailability('pagi', new Date('2026-12-19T07:29:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckout).toBe(false);
     expect(result.reason).toBe('locked_until_time');
-    expect(result.unlockTime).toBe('16:00');
+    expect(result.unlockTime).toBe('15:30');
   });
 
-  it('unlocks exactly at 16:00 WITA (2026-12-19T08:00Z) with no early tolerance', () => {
-    const result = getCheckoutAvailability('pagi', new Date('2026-12-19T08:00:00Z'), 'tanah-lot-1', []);
+  it('unlocks exactly at 15:30 WITA (2026-12-19T07:30Z) with no early tolerance', () => {
+    const result = getCheckoutAvailability('pagi', new Date('2026-12-19T07:30:00Z'), 'tanah-lot-1', []);
     expect(result.canCheckout).toBe(true);
     expect(result.reason).toBe('ready');
   });
@@ -334,16 +373,16 @@ describe('tanjung-benoa weekday vs weekend end time', () => {
     {
       officeId: 'tanjung-benoa',
       shiftCode: 'pagi',
-      label: 'Pagi (08.00–16.00)',
+      label: 'Pagi (08.00–15.30)',
       startTime: '08:00:00',
-      endTime: '16:00:00',
+      endTime: '15:30:00',
       weekendEndTime: null,
     },
     {
       officeId: 'tanjung-benoa',
       shiftCode: 'sore',
-      label: 'Sore (15.00–23.00)',
-      startTime: '15:00:00',
+      label: 'Sore (15.30–23.00)',
+      startTime: '15:30:00',
       endTime: '23:00:00',
       weekendEndTime: '22:00:00',
     },
@@ -366,7 +405,7 @@ describe('tanjung-benoa weekday vs weekend end time', () => {
   it('uses 23:00 end time on Mon-Fri and unlocks check-out at 23:00 WITA', () => {
     const shifts = getShiftsForOffice('tanjung-benoa', dbShifts, fridayMorningWita);
     expect(shifts.find((s) => s.code === 'sore')).toMatchObject({
-      label: 'Sore (15.00–23.00)',
+      label: 'Sore (15.30–23.00)',
       checkoutTime: '23:00',
     });
     expect(shifts.find((s) => s.code === 'pagi-sore')).toMatchObject({
@@ -387,7 +426,7 @@ describe('tanjung-benoa weekday vs weekend end time', () => {
     for (const dayDate of [saturdayMorningWita, sundayMorningWita]) {
       const shifts = getShiftsForOffice('tanjung-benoa', dbShifts, dayDate);
       expect(shifts.find((s) => s.code === 'sore')).toMatchObject({
-        label: 'Sore (15.00–22.00)',
+        label: 'Sore (15.30–22.00)',
         checkoutTime: '22:00',
       });
       expect(shifts.find((s) => s.code === 'pagi-sore')).toMatchObject({
@@ -395,8 +434,8 @@ describe('tanjung-benoa weekday vs weekend end time', () => {
         checkoutTime: '22:00',
       });
       expect(shifts.find((s) => s.code === 'pagi')).toMatchObject({
-        label: 'Pagi (08.00–16.00)',
-        checkoutTime: '16:00',
+        label: 'Pagi (08.00–15.30)',
+        checkoutTime: '15:30',
       });
     }
 

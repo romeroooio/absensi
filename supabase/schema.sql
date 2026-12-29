@@ -896,7 +896,7 @@ begin
       when v_shift.checkin_open_time is not null
         then extract(hour from v_shift.checkin_open_time)::integer * 60
           + extract(minute from v_shift.checkin_open_time)::integer
-      else greatest(0, v_start_min - 10)
+      else greatest(0, v_start_min - 30)
     end;
     v_close_min := case
       when v_shift.checkin_close_time is not null
@@ -1960,14 +1960,14 @@ begin
   end if;
 
   -- Jendela check-in QR persis sama dengan submit_qr_attendance & shiftConfig.js:
-  -- gunakan checkin_open_time / checkin_close_time bila diatur, default -10 / +30 menit (WITA).
+  -- gunakan checkin_open_time / checkin_close_time bila diatur, default -30 / +30 menit (WITA).
   v_start_min := extract(hour from v_shift.start_time)::integer * 60
     + extract(minute from v_shift.start_time)::integer;
   v_open_min := case
     when v_shift.checkin_open_time is not null
       then extract(hour from v_shift.checkin_open_time)::integer * 60
         + extract(minute from v_shift.checkin_open_time)::integer
-    else greatest(0, v_start_min - 10)
+    else greatest(0, v_start_min - 30)
   end;
   v_close_min := case
     when v_shift.checkin_close_time is not null
@@ -2084,28 +2084,29 @@ insert into public.offices (id, name) values
 on conflict (id) do update set name = excluded.name;
 
 -- Seed jadwal shift resmi per kantor
-insert into public.office_shifts (office_id, shift_code, label, start_time, end_time, weekend_end_time, sort_order) values
-  ('tanah-lot-1', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
-  ('tanah-lot-1', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', null, 3),
-  ('tanah-lot-1', 'pagi-sore', 'Pagi dan Sore (08.00–19.00)', '08:00', '19:00', null, 4),
-  ('tanah-lot-2', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', null, 3),
-  ('sanur', 'pagi', 'Pagi (07.00–15.00)', '07:00', '15:00', null, 1),
-  ('tanjung-benoa', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
-  ('tanjung-benoa', 'sore', 'Sore (15.00–23.00)', '15:00', '23:00', '22:00', 3),
-  ('tanjung-benoa', 'pagi-sore', 'Pagi dan Sore (08.00–23.00)', '08:00', '23:00', '22:00', 4),
-  ('ks-square', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
-  ('ks-square', 'sore', 'Sore (15.00–22.00)', '15:00', '22:00', null, 3),
-  ('ks-square', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', null, 4),
-  ('semat', 'pagi', 'Pagi (08.00–16.00)', '08:00', '16:00', null, 1),
-  ('semat', 'mid', 'Mid (10.00–18.00)', '10:00', '18:00', null, 2),
-  ('semat', 'sore', 'Sore (15.00–22.00)', '15:00', '22:00', null, 3),
-  ('semat', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', null, 4)
+insert into public.office_shifts (office_id, shift_code, label, start_time, end_time, weekend_end_time, checkout_open_time, sort_order) values
+  ('tanah-lot-1', 'pagi', 'Pagi (08.00–15.30)', '08:00', '15:30', null, null, 1),
+  ('tanah-lot-1', 'sore', 'Sore (11.30–19.00)', '11:30', '19:00', null, null, 3),
+  ('tanah-lot-1', 'pagi-sore', 'Pagi dan Sore (08.00–19.00)', '08:00', '19:00', null, null, 4),
+  ('tanah-lot-2', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00', null, '18:40', 3),
+  ('sanur', 'pagi', 'Pagi (07.00–15.00)', '07:00', '15:00', null, null, 1),
+  ('tanjung-benoa', 'pagi', 'Pagi (08.00–15.30)', '08:00', '15:30', null, null, 1),
+  ('tanjung-benoa', 'sore', 'Sore (15.30–23.00)', '15:30', '23:00', '22:00', null, 3),
+  ('tanjung-benoa', 'pagi-sore', 'Pagi dan Sore (08.00–23.00)', '08:00', '23:00', '22:00', null, 4),
+  ('ks-square', 'pagi', 'Pagi (08.00–15.30)', '08:00', '15:30', null, null, 1),
+  ('ks-square', 'sore', 'Sore (14.30–22.00)', '14:30', '22:00', null, null, 3),
+  ('ks-square', 'pagi-sore', 'Pagi dan Sore (08.00–22.00)', '08:00', '22:00', null, null, 4),
+  ('semat', 'pagi', 'Pagi (08.00–15.30)', '08:00', '15:30', null, null, 1),
+  ('semat', 'mid', 'Mid (10.00–18.00)', '10:00', '18:00', null, null, 2),
+  ('semat', 'sore', 'Sore (15.30–23.00)', '15:30', '23:00', null, null, 3),
+  ('semat', 'pagi-sore', 'Pagi dan Sore (08.00–23.00)', '08:00', '23:00', null, null, 4)
 on conflict (office_id, shift_code) do update
 set
   label = excluded.label,
   start_time = excluded.start_time,
   end_time = excluded.end_time,
   weekend_end_time = excluded.weekend_end_time,
+  checkout_open_time = excluded.checkout_open_time,
   sort_order = excluded.sort_order;
 
 -- Aktifkan Realtime untuk sinkronisasi otomatis lintas perangkat

@@ -1,6 +1,6 @@
 import { getWitaParts } from '../../services/attendanceService.js';
 
-export const CHECKIN_OPEN_BEFORE_MINUTES = 10;
+export const CHECKIN_OPEN_BEFORE_MINUTES = 30;
 export const CHECKIN_CLOSE_AFTER_MINUTES = 30;
 export const LATE_GRACE_MINUTES = 30;
 export const CHECKOUT_EARLY_TOLERANCE_MINUTES = 0;
@@ -11,7 +11,7 @@ export const SHIFT_CODE_META = {
     name: 'Pagi',
     sortOrder: 1,
     defaultStartTime: '08:00',
-    defaultEndTime: '16:00',
+    defaultEndTime: '15:30',
   },
   mid: {
     code: 'mid',
@@ -62,8 +62,8 @@ export const OFFICE_LIST = [
 
 export const OFFICE_SHIFTS_BY_OFFICE = {
   'tanah-lot-1': [
-    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–16.00)', startTime: '08:00', checkoutTime: '16:00' },
-    { id: 'sore', code: 'sore', label: 'Sore (11.00–19.00)', startTime: '11:00', checkoutTime: '19:00' },
+    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–15.30)', startTime: '08:00', checkoutTime: '15:30' },
+    { id: 'sore', code: 'sore', label: 'Sore (11.30–19.00)', startTime: '11:30', checkoutTime: '19:00' },
     {
       id: 'pagi-sore',
       code: 'pagi-sore',
@@ -73,18 +73,25 @@ export const OFFICE_SHIFTS_BY_OFFICE = {
     },
   ],
   'tanah-lot-2': [
-    { id: 'sore', code: 'sore', label: 'Sore (11.00–19.00)', startTime: '11:00', checkoutTime: '19:00' },
+    {
+      id: 'sore',
+      code: 'sore',
+      label: 'Sore (11.00–19.00)',
+      startTime: '11:00',
+      checkoutTime: '19:00',
+      checkoutOpenTime: '18:40',
+    },
   ],
   sanur: [
     { id: 'pagi', code: 'pagi', label: 'Pagi (07.00–15.00)', startTime: '07:00', checkoutTime: '15:00' },
   ],
   'tanjung-benoa': [
-    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–16.00)', startTime: '08:00', checkoutTime: '16:00' },
+    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–15.30)', startTime: '08:00', checkoutTime: '15:30' },
     {
       id: 'sore',
       code: 'sore',
-      label: 'Sore (15.00–23.00)',
-      startTime: '15:00',
+      label: 'Sore (15.30–23.00)',
+      startTime: '15:30',
       checkoutTime: '23:00',
       weekendCheckoutTime: '22:00',
     },
@@ -98,8 +105,8 @@ export const OFFICE_SHIFTS_BY_OFFICE = {
     },
   ],
   'ks-square': [
-    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–16.00)', startTime: '08:00', checkoutTime: '16:00' },
-    { id: 'sore', code: 'sore', label: 'Sore (15.00–22.00)', startTime: '15:00', checkoutTime: '22:00' },
+    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–15.30)', startTime: '08:00', checkoutTime: '15:30' },
+    { id: 'sore', code: 'sore', label: 'Sore (14.30–22.00)', startTime: '14:30', checkoutTime: '22:00' },
     {
       id: 'pagi-sore',
       code: 'pagi-sore',
@@ -109,15 +116,15 @@ export const OFFICE_SHIFTS_BY_OFFICE = {
     },
   ],
   semat: [
-    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–16.00)', startTime: '08:00', checkoutTime: '16:00' },
+    { id: 'pagi', code: 'pagi', label: 'Pagi (08.00–15.30)', startTime: '08:00', checkoutTime: '15:30' },
     { id: 'mid', code: 'mid', label: 'Mid (10.00–18.00)', startTime: '10:00', checkoutTime: '18:00' },
-    { id: 'sore', code: 'sore', label: 'Sore (15.00–22.00)', startTime: '15:00', checkoutTime: '22:00' },
+    { id: 'sore', code: 'sore', label: 'Sore (15.30–23.00)', startTime: '15:30', checkoutTime: '23:00' },
     {
       id: 'pagi-sore',
       code: 'pagi-sore',
-      label: 'Pagi dan Sore (08.00–22.00)',
+      label: 'Pagi dan Sore (08.00–23.00)',
       startTime: '08:00',
-      checkoutTime: '22:00',
+      checkoutTime: '23:00',
     },
   ],
 };

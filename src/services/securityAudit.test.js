@@ -85,6 +85,9 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(listed.indexOf('20261234_harden_late_request_validation.sql')).toBeLessThan(
       listed.indexOf('20261235_custom_shift_windows.sql')
     );
+    expect(listed.indexOf('20261235_custom_shift_windows.sql')).toBeLessThan(
+      listed.indexOf('20261236_update_gsu_shift_schedules_and_30m_checkin.sql')
+    );
   });
 
   it('docs/SUPABASE_SETUP.md memuat urutan lengkap yang sama', () => {
@@ -104,14 +107,18 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(listed.indexOf('20261234_harden_late_request_validation.sql')).toBeLessThan(
       listed.indexOf('20261235_custom_shift_windows.sql')
     );
+    expect(listed.indexOf('20261235_custom_shift_windows.sql')).toBeLessThan(
+      listed.indexOf('20261236_update_gsu_shift_schedules_and_30m_checkin.sql')
+    );
   });
 
-  it('AGENTS.md mendokumentasikan migrasi 20261232, 20261233, 20261234, dan 20261235', () => {
+  it('AGENTS.md mendokumentasikan migrasi 20261232 sampai 20261236', () => {
     const agents = read('AGENTS.md');
     expect(agents).toContain('20261232_late_checkin_rpc_hardening.sql');
     expect(agents).toContain('20261233_lockdown_late_checkin_direct_writes.sql');
     expect(agents).toContain('20261234_harden_late_request_validation.sql');
     expect(agents).toContain('20261235_custom_shift_windows.sql');
+    expect(agents).toContain('20261236_update_gsu_shift_schedules_and_30m_checkin.sql');
   });
 
   it('schema.sql memuat definisi terbaru (bukan tertinggal di 20261231/20261232)', () => {
@@ -125,7 +132,7 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(SCHEMA).toContain('CHECKOUT_CLOSED');
   });
 
-  it('schema.sql sinkron dengan definisi RPC terbaru di migrasi 20261234 dan 20261235', () => {
+  it('schema.sql sinkron dengan definisi RPC terbaru di migrasi 20261234, 20261235, dan 20261236', () => {
     const latest20261234 = stripSqlComments(
       read('supabase/migrations/20261234_harden_late_request_validation.sql')
     );
@@ -142,13 +149,25 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
       read('supabase/migrations/20261235_custom_shift_windows.sql')
     );
     const fns20261235 = extractFunctionBlocks(latest20261235);
-    for (const name of [
-      'submit_qr_attendance',
-      'decide_late_checkin_request',
-      'submit_late_checkin_request',
-    ]) {
+    const decideLateFromSchema = SCHEMA_FUNCTIONS.find(
+      (fn) => fn.name === 'decide_late_checkin_request'
+    );
+    const decideLateFromMigration = fns20261235.find(
+      (fn) => fn.name === 'decide_late_checkin_request'
+    );
+    expect(decideLateFromSchema).toBeTruthy();
+    expect(decideLateFromMigration).toBeTruthy();
+    expect(decideLateFromSchema.body.replace(/\s+/g, ' ').trim()).toBe(
+      decideLateFromMigration.body.replace(/\s+/g, ' ').trim()
+    );
+
+    const latest20261236 = stripSqlComments(
+      read('supabase/migrations/20261236_update_gsu_shift_schedules_and_30m_checkin.sql')
+    );
+    const fns20261236 = extractFunctionBlocks(latest20261236);
+    for (const name of ['submit_qr_attendance', 'submit_late_checkin_request']) {
       const fromSchema = SCHEMA_FUNCTIONS.find((fn) => fn.name === name);
-      const fromMigration = fns20261235.find((fn) => fn.name === name);
+      const fromMigration = fns20261236.find((fn) => fn.name === name);
       expect(fromSchema, name).toBeTruthy();
       expect(fromMigration, name).toBeTruthy();
       expect(fromSchema.body.replace(/\s+/g, ' ').trim(), name).toBe(
@@ -479,6 +498,39 @@ describe('pengaturan jadwal shift & jendela kustom (20261235)', () => {
     expect(fn).toBeTruthy();
     expect(fn.body).toContain('checkin_close_time');
     expect(fn.body).not.toContain('SHIFT_INACTIVE');
+  });
+});
+
+describe('jadwal resmi GSU & check-in buka -30 menit (20261236)', () => {
+  const migration = stripSqlComments(
+    read('supabase/migrations/20261236_update_gsu_shift_schedules_and_30m_checkin.sql')
+  );
+  const functions = extractFunctionBlocks(migration);
+
+  it('submit_qr_attendance & submit_late_checkin_request membuka check-in -30 menit', () => {
+    for (const name of ['submit_qr_attendance', 'submit_late_checkin_request']) {
+      const fn = functions.find((item) => item.name === name);
+      expect(fn, name).toBeTruthy();
+      expect(fn.body, name).toContain('greatest(0, v_start_min - 30)');
+      expect(fn.body, name).not.toContain('v_start_min - 10');
+    }
+  });
+
+  it('seed seluruh kantor & Tanah Lot 2 checkout_open_time 18:40 sinkron di migrasi & schema', () => {
+    const expectedSnippets = [
+      "('tanah-lot-1', 'pagi', 'Pagi (08.00–15.30)', '08:00', '15:30'",
+      "('tanah-lot-1', 'sore', 'Sore (11.30–19.00)', '11:30', '19:00'",
+      "('tanah-lot-2', 'sore', 'Sore (11.00–19.00)', '11:00', '19:00'",
+      "'18:40'",
+      "('ks-square', 'sore', 'Sore (14.30–22.00)', '14:30', '22:00'",
+      "('semat', 'sore', 'Sore (15.30–23.00)', '15:30', '23:00'",
+      "('tanjung-benoa', 'sore', 'Sore (15.30–23.00)', '15:30', '23:00', '22:00'",
+      "('tanjung-benoa', 'pagi-sore', 'Pagi dan Sore (08.00–23.00)', '08:00', '23:00', '22:00'",
+    ];
+    for (const snippet of expectedSnippets) {
+      expect(migration, snippet).toContain(snippet);
+      expect(SCHEMA, snippet).toContain(snippet);
+    }
   });
 });
 

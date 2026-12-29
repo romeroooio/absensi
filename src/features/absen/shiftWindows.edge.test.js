@@ -32,12 +32,13 @@ describe('jendela check-in & check-out untuk seluruh shift resmi 6 kantor', () =
     const shifts = getShiftsForOffice(office.id, []);
 
     for (const shift of shifts) {
-      it(`${office.id}/${shift.code}: buka -10, tutup +30, check-out tepat di jam selesai (Senin)`, () => {
+      it(`${office.id}/${shift.code}: buka -30, tutup +30, check-out sesuai jadwal (Senin)`, () => {
         const start = toMinutes(shift.startTime);
-        const end = toMinutes(shift.checkoutTime);
         const open = start - CHECKIN_OPEN_BEFORE_MINUTES;
         const close = start + CHECKIN_CLOSE_AFTER_MINUTES;
-        const unlock = end - CHECKOUT_EARLY_TOLERANCE_MINUTES;
+        const unlock =
+          toMinutes(shift.effectiveCheckoutOpenTime || shift.checkoutTime) -
+          CHECKOUT_EARLY_TOLERANCE_MINUTES;
 
         const beforeOpen = witaDate(MONDAY, ...Object.values(roundTripMinutes(open - 1)));
         const atOpen = witaDate(MONDAY, ...Object.values(roundTripMinutes(open)));
@@ -71,8 +72,8 @@ describe('akhir pekan Tanjung Benoa & override DB', () => {
     {
       officeId: 'tanjung-benoa',
       shiftCode: 'sore',
-      label: 'Sore (15.00–23.00)',
-      startTime: '15:00:00',
+      label: 'Sore (15.30–23.00)',
+      startTime: '15:30:00',
       endTime: '23:00:00',
       weekendEndTime: '22:00:00',
     },
@@ -119,8 +120,8 @@ describe('akhir pekan Tanjung Benoa & override DB', () => {
         weekendEndTime: null,
       },
     ];
-    expect(getCheckInAvailability('pagi', witaDate(MONDAY, 8, 49), 'sanur', shifted).canCheckIn).toBe(false);
-    expect(getCheckInAvailability('pagi', witaDate(MONDAY, 8, 50), 'sanur', shifted).canCheckIn).toBe(true);
+    expect(getCheckInAvailability('pagi', witaDate(MONDAY, 8, 29), 'sanur', shifted).canCheckIn).toBe(false);
+    expect(getCheckInAvailability('pagi', witaDate(MONDAY, 8, 30), 'sanur', shifted).canCheckIn).toBe(true);
     expect(getCheckInAvailability('pagi', witaDate(MONDAY, 9, 30), 'sanur', shifted).canCheckIn).toBe(true);
     expect(getCheckInAvailability('pagi', witaDate(MONDAY, 9, 31), 'sanur', shifted).canCheckIn).toBe(false);
     expect(getCheckoutAvailability('pagi', witaDate(MONDAY, 16, 59), 'sanur', shifted).canCheckout).toBe(false);
