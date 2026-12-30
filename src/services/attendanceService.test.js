@@ -516,4 +516,14 @@ describe('countDurationDays, getInitials, tenure', () => {
     expect(calculateWorkTenure('2026-02-30', '2026-12-22')).toBeNull();
     expect(formatWorkTenure(null)).toBe('');
   });
+
+  it('normalizes ISO timestamp suffixes and surrounding whitespace in tenure calculation', () => {
+    expect(calculateWorkTenure('2024-05-15T00:00:00.000Z', '2026-12-27')).toMatchObject({
+      years: 2,
+      months: 7,
+      days: 12,
+    });
+    expect(formatWorkTenure(' 2024-05-15 ', '2026-12-27')).toBe('2 Tahun, 7 Bulan, 12 Hari');
+    expect(calculateWorkTenure('2024-05-15abc', '2026-12-27')).toBeNull();
+  });
 });

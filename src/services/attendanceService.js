@@ -432,24 +432,33 @@ export function getEmployeeDayStatus(
   };
 }
 
+function normalizeIsoDateOnly(dateStr) {
+  if (!dateStr) return '';
+  const match = String(dateStr).trim().match(/^(\d{4}-\d{2}-\d{2})(?:$|T)/);
+  return match ? match[1] : '';
+}
+
 function isValidIsoCalendarDate(dateStr) {
-  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr))) return false;
-  const [y, m, d] = String(dateStr).split('-').map(Number);
+  const normalized = normalizeIsoDateOnly(dateStr);
+  if (!normalized) return false;
+  const [y, m, d] = normalized.split('-').map(Number);
   const dt = new Date(y, m - 1, d);
   return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
 }
 
 /** Menghitung masa kerja (Tahun, Bulan, Hari) secara kalender dari tanggal mulai kerja hingga tanggal referensi. */
 export function calculateWorkTenure(joinDateIso, referenceDateIso = getTodayIso()) {
-  if (!isValidIsoCalendarDate(joinDateIso) || !isValidIsoCalendarDate(referenceDateIso)) {
+  const normalizedJoin = normalizeIsoDateOnly(joinDateIso);
+  const normalizedRef = normalizeIsoDateOnly(referenceDateIso);
+  if (!isValidIsoCalendarDate(normalizedJoin) || !isValidIsoCalendarDate(normalizedRef)) {
     return null;
   }
-  if (joinDateIso > referenceDateIso) {
+  if (normalizedJoin > normalizedRef) {
     return null;
   }
 
-  const start = parseIsoDate(joinDateIso);
-  const end = parseIsoDate(referenceDateIso);
+  const start = parseIsoDate(normalizedJoin);
+  const end = parseIsoDate(normalizedRef);
 
   let years = end.getFullYear() - start.getFullYear();
   let months = end.getMonth() - start.getMonth();

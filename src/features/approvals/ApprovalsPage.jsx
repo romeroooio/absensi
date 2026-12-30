@@ -74,8 +74,19 @@ function toExcelCol(colNum) {
   return col;
 }
 
+export function toExcelDateSerial(isoDate) {
+  const dateObj = parseIsoDate(isoDate);
+  if (Number.isNaN(dateObj.getTime())) return null;
+  const utcMs = Date.UTC(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+  const excelEpochMs = Date.UTC(1899, 11, 30);
+  const serial = Math.round((utcMs - excelEpochMs) / 86400000);
+  // Menyamakan sistem tanggal 1900 Excel (1900 dianggap tahun kabisat: 1900-02-29 = 60).
+  return serial <= 60 ? serial - 1 : serial;
+}
+
 function formatExcelDate(isoDate) {
   const dateObj = parseIsoDate(isoDate);
+  if (Number.isNaN(dateObj.getTime())) return '';
   const day = String(dateObj.getDate()).padStart(2, '0');
   const month = EN_MONTHS[dateObj.getMonth()];
   const year = dateObj.getFullYear();
@@ -156,11 +167,13 @@ function resolveExportCell(employee, day, requests, attendanceRecords) {
   return { text: '', bg: '#FFFFFF', color: '#000000', metric: null };
 }
 
-function buildExcelHtml(days, employees, requests, attendanceRecords) {
+export function buildExcelHtml(days, employees, requests, attendanceRecords) {
   const endDateIso = days[days.length - 1].iso;
   const endDateObj = parseIsoDate(endDateIso);
   const sheetName = `${ID_MONTHS_UPPER[endDateObj.getMonth()]} ${endDateObj.getFullYear()}`;
   const periodEndLabel = formatExcelDate(endDateIso);
+  const periodEndSerial = toExcelDateSerial(endDateIso);
+  const periodEndNumAttr = periodEndSerial !== null ? ` x:num="${periodEndSerial}"` : '';
 
   const hasEmployees = employees.length > 0;
   const empCols = hasEmployees
@@ -319,7 +332,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
     if (rowNum === 3) {
       leftHtml =
         `<td style="${borderCell} background-color:#FFFF00; color:#000000; font-weight:700;">Date :</td>` +
-        `<td style="${borderCell} background-color:#FFFF00; color:#000000; font-weight:700; mso-number-format:'dd-mmm-yyyy';">${escapeHtml(
+        `<td style="${borderCell} background-color:#FFFF00; color:#000000; font-weight:700; mso-number-format:'dd-mmm-yyyy';"${periodEndNumAttr}>${escapeHtml(
           periodEndLabel
         )}</td>` +
         Array.from({ length: 1 + empColCount }, () => `<td style="${plainCell}"></td>`).join('');
@@ -341,6 +354,8 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
       const dayIdx = rowNum - 5;
       const day = days[dayIdx];
       const dateStr = formatExcelDate(day.iso);
+      const dateSerial = toExcelDateSerial(day.iso);
+      const dateNumAttr = dateSerial !== null ? ` x:num="${dateSerial}"` : '';
       const dayName = EN_WEEKDAYS[day.weekdayIndex] || '';
       const empCells = matrix[dayIdx]
         .map((cell) => {
@@ -354,7 +369,7 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
         `<td style="${borderCell} background-color:#FFFFFF; color:#000000;" x:num="${
           dayIdx + 1
         }">${dayIdx + 1}</td>` +
-        `<td style="${borderCell} background-color:#FFFFFF; color:#000000; mso-number-format:'dd-mmm-yyyy';">${escapeHtml(
+        `<td style="${borderCell} background-color:#FFFFFF; color:#000000; mso-number-format:'dd-mmm-yyyy';"${dateNumAttr}>${escapeHtml(
           dateStr
         )}</td>` +
         `<td style="${borderCell} background-color:#FFFFFF; color:#000000;">${escapeHtml(
@@ -365,7 +380,9 @@ function buildExcelHtml(days, employees, requests, attendanceRecords) {
       const joinCells = empCols
         .map((emp) => {
           const joinLabel = emp.joinDate ? formatExcelDate(emp.joinDate) : '';
-          return `<td style="${borderCell} background-color:#FFFF00; color:#000000; mso-number-format:'dd-mmm-yyyy';">${escapeHtml(
+          const joinSerial = emp.joinDate ? toExcelDateSerial(emp.joinDate) : null;
+          const joinNumAttr = joinSerial !== null ? ` x:num="${joinSerial}"` : '';
+          return `<td style="${borderCell} background-color:#FFFF00; color:#000000; mso-number-format:'dd-mmm-yyyy';"${joinNumAttr}>${escapeHtml(
             sanitizeSpreadsheetText(joinLabel)
           )}</td>`;
         })
