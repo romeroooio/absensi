@@ -5342,3 +5342,70 @@ html:has(.absen-shell) {
     margin-right: -11px;
   }
 }
+
+/* Modal Atur OFF (Libur) mandiri karyawan */
+.self-off-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.self-off-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.self-off-check-error {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.self-off-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.self-off-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  flex-wrap: wrap;
+}
+
+.self-off-item-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.self-off-item-info strong {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+@media (max-width: 560px) {
+  .self-off-item .btn {
+    min-height: 44px;
+    margin-left: auto;
+  }
+}

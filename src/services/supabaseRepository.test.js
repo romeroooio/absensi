@@ -27,6 +27,7 @@ vi.mock('../utils/supabase.js', () => ({
 }));
 
 import {
+  cancelSelfOffDayInDb,
   changeOwnPasswordInDb,
   createEmployeeWithAccountInDb,
   createLateCheckinRequestInDb,
@@ -36,10 +37,12 @@ import {
   fetchAttendanceAuditLogs,
   fetchAttendanceRecordForDate,
   fetchAttendanceRecords,
+  fetchEmployeeSelfOffRecords,
   fetchEmployees,
   fetchOfficesAndShifts,
   recordQrCheckInToDb,
   recordQrCheckOutToDb,
+  setSelfOffDayInDb,
   subscribeToAbsenChanges,
   subscribeToWorkspaceChanges,
   updateOfficeLocationInDb,
@@ -1133,5 +1136,123 @@ describe('leave decisions, audit logs, and device verification', () => {
     await expect(
       verifyOrRegisterTrustedDeviceInDb({ deviceId: 'dev-1', deviceLabel: 'x' })
     ).resolves.toEqual({ status: 'unconfigured' });
+  });
+});
+
+describe('self-service OFF (Libur)', () => {
+  it('fetches employee self-off records with legacy telemetry fallback', async () => {
+    let call = 0;
+    const queries = [];
+    queryHandler = (query) => {
+      call += 1;
+      queries.push(query);
+      if (call === 1) {
+        return { data: null, error: { code: '42703', message: 'column fraud_flags does not exist' } };
+      }
+      return {
+        data: [
+          makeAttendanceRow({
+            id: 'att-off-1',
+            attendance_date: '2026-12-31',
+            status: 'OFF',
+            source: 'self-off',
+            check_in_time: null,
+            check_out_time: null,
+            office_id: null,
+            office_name: '',
+            shift_code: null,
+            shift_label: '',
+            fraud_flags: undefined,
+          }),
+        ],
+        error: null,
+      };
+    };
+
+    const rows = await fetchEmployeeSelfOffRecords('emp-1', { limit: 25 });
+    expect(call).toBe(2);
+    expect(opArgs(queries[0], 'eq')).toEqual(['employee_id', 'emp-1']);
+    expect(queries[0].operations.filter((op) => op.method === 'eq').map((op) => op.args)).toEqual([
+      ['employee_id', 'emp-1'],
+      ['status', 'OFF'],
+      ['source', 'self-off'],
+    ]);
+    expect(opArgs(queries[0], 'limit')).toEqual([25]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: 'att-off-1', status: 'OFF', source: 'self-off', date: '2026-12-31' });
+  });
+
+  it('calls set_self_off_day and maps the returned attendance row', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: makeAttendanceRow({
+        id: 'att-off-2',
+        attendance_date: '2027-01-02',
+        status: 'OFF',
+        source: 'self-off',
+        check_in_time: null,
+        office_id: null,
+        office_name: '',
+        shift_code: null,
+        shift_label: '',
+      }),
+      error: null,
+    });
+
+    const saved = await setSelfOffDayInDb(' 2027-01-02 ');
+    expect(mocks.rpc).toHaveBeenCalledWith('set_self_off_day', {
+      p_attendance_date: '2027-01-02',
+    });
+    expect(saved).toMatchObject({ id: 'att-off-2', date: '2027-01-02', status: 'OFF', source: 'self-off' });
+  });
+
+  it('rejects invalid dates and maps RPC / missing-schema errors for set and cancel', async () => {
+    await expect(setSelfOffDayInDb('invalid-date')).rejects.toMatchObject({ userFacing: true });
+    await expect(cancelSelfOffDayInDb('')).rejects.toMatchObject({ userFacing: true });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'P0001', message: 'OFF_CONFLICT: sudah ada catatan absensi.' },
+    });
+    await expect(setSelfOffDayInDb('2026-12-30')).rejects.toMatchObject({
+      code: 'OFF_CONFLICT',
+    });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'PGRST202', message: 'Could not find the function set_self_off_day' },
+    });
+    await expect(setSelfOffDayInDb('2026-12-30')).rejects.toMatchObject({
+      userFacing: true,
+      message: expect.stringContaining('belum siap'),
+    });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: 'P0001', message: 'OFF_CANCEL_FORBIDDEN: bukan OFF mandiri.' },
+    });
+    await expect(cancelSelfOffDayInDb('2026-12-30')).rejects.toMatchObject({
+      code: 'OFF_CANCEL_FORBIDDEN',
+    });
+
+    mocks.rpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: '23514', message: 'violates check constraint "attendance_records_source_check"' },
+    });
+    await expect(cancelSelfOffDayInDb('2026-12-30')).rejects.toMatchObject({
+      userFacing: true,
+      message: expect.stringContaining('belum siap'),
+    });
+  });
+
+  it('calls cancel_self_off_day and maps deleted_id & attendance_date', async () => {
+    mocks.rpc.mockResolvedValueOnce({
+      data: { deleted_id: 'att-off-2', attendance_date: '2027-01-02' },
+      error: null,
+    });
+    const result = await cancelSelfOffDayInDb('2027-01-02');
+    expect(mocks.rpc).toHaveBeenCalledWith('cancel_self_off_day', {
+      p_attendance_date: '2027-01-02',
+    });
+    expect(result).toEqual({ deletedId: 'att-off-2', date: '2027-01-02' });
   });
 });

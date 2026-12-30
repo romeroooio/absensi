@@ -37,6 +37,13 @@ const RPC_CODE_MESSAGES = {
   OFFICE_INVALID: 'Kantor dari QR ini tidak dikenali. Pindai ulang QR resmi kantor Anda.',
   NO_EMPLOYEE: 'Akun Anda belum terhubung ke profil karyawan. Hubungi Manajer/HR.',
   ACTION_INVALID: 'Aksi absensi tidak valid. Muat ulang halaman lalu coba lagi.',
+  OFF_DATE_INVALID: 'Tanggal OFF tidak valid. Pilih tanggal yang benar lalu coba lagi.',
+  OFF_CONFLICT:
+    'Tanggal tersebut sudah memiliki catatan absensi lain sehingga tidak dapat ditandai OFF. Hubungi Manajer/HR bila perlu perubahan.',
+  OFF_NOT_FOUND:
+    'Catatan OFF mandiri pada tanggal tersebut tidak ditemukan atau sudah dibatalkan.',
+  OFF_CANCEL_FORBIDDEN:
+    'Hanya catatan OFF yang Anda buat sendiri yang dapat dibatalkan. Hubungi Manajer/HR untuk mengubah catatan ini.',
   MANUAL_RECORD_EXISTS:
     'Absensi hari ini sudah dicatat manual oleh HR, sehingga tidak dapat ditimpa. Hubungi Manajer/HR bila perlu perubahan.',
   NON_ATTENDANCE_RECORD_EXISTS:

@@ -88,6 +88,9 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(listed.indexOf('20261235_custom_shift_windows.sql')).toBeLessThan(
       listed.indexOf('20261236_update_gsu_shift_schedules_and_30m_checkin.sql')
     );
+    expect(listed.indexOf('20261236_update_gsu_shift_schedules_and_30m_checkin.sql')).toBeLessThan(
+      listed.indexOf('20261237_employee_self_off.sql')
+    );
   });
 
   it('docs/SUPABASE_SETUP.md memuat urutan lengkap yang sama', () => {
@@ -110,15 +113,19 @@ describe('migrasi SQL: penamaan, urutan, dan collision', () => {
     expect(listed.indexOf('20261235_custom_shift_windows.sql')).toBeLessThan(
       listed.indexOf('20261236_update_gsu_shift_schedules_and_30m_checkin.sql')
     );
+    expect(listed.indexOf('20261236_update_gsu_shift_schedules_and_30m_checkin.sql')).toBeLessThan(
+      listed.indexOf('20261237_employee_self_off.sql')
+    );
   });
 
-  it('AGENTS.md mendokumentasikan migrasi 20261232 sampai 20261236', () => {
+  it('AGENTS.md mendokumentasikan migrasi 20261232 sampai 20261237', () => {
     const agents = read('AGENTS.md');
     expect(agents).toContain('20261232_late_checkin_rpc_hardening.sql');
     expect(agents).toContain('20261233_lockdown_late_checkin_direct_writes.sql');
     expect(agents).toContain('20261234_harden_late_request_validation.sql');
     expect(agents).toContain('20261235_custom_shift_windows.sql');
     expect(agents).toContain('20261236_update_gsu_shift_schedules_and_30m_checkin.sql');
+    expect(agents).toContain('20261237_employee_self_off.sql');
   });
 
   it('schema.sql memuat definisi terbaru (bukan tertinggal di 20261231/20261232)', () => {
@@ -531,6 +538,58 @@ describe('jadwal resmi GSU & check-in buka -30 menit (20261236)', () => {
       expect(migration, snippet).toContain(snippet);
       expect(SCHEMA, snippet).toContain(snippet);
     }
+  });
+});
+
+describe('fitur OFF (Libur) mandiri karyawan (20261237)', () => {
+  const migration = stripSqlComments(
+    read('supabase/migrations/20261237_employee_self_off.sql')
+  );
+  const functions = extractFunctionBlocks(migration);
+
+  it('menambah source self-off pada constraint dan melewati audit self-off', () => {
+    expect(migration).toMatch(/check\s*\(source in \('manual', 'qr-absen', 'self-off'\)\)/i);
+    expect(SCHEMA_SQL).toMatch(/check\s*\(source in \('manual', 'qr-absen', 'self-off'\)\)/i);
+    const auditFromMigration = functions.find((fn) => fn.name === 'log_attendance_audit');
+    const auditFromSchema = SCHEMA_FUNCTIONS.find((fn) => fn.name === 'log_attendance_audit');
+    expect(auditFromMigration).toBeTruthy();
+    expect(auditFromSchema).toBeTruthy();
+    expect(auditFromMigration.body).toContain("in ('qr-absen', 'self-off')");
+    expect(auditFromSchema.body).toContain("in ('qr-absen', 'self-off')");
+  });
+
+  it('set_self_off_day & cancel_self_off_day sinkron di migrasi & schema dengan invarian keamanan', () => {
+    for (const name of ['set_self_off_day', 'cancel_self_off_day']) {
+      const fromMigration = functions.find((fn) => fn.name === name);
+      const fromSchema = SCHEMA_FUNCTIONS.find((fn) => fn.name === name);
+      expect(fromMigration, name).toBeTruthy();
+      expect(fromSchema, name).toBeTruthy();
+      expect(fromSchema.body.replace(/\s+/g, ' ').trim(), name).toBe(
+        fromMigration.body.replace(/\s+/g, ' ').trim()
+      );
+      expect(fromMigration.body, name).toMatch(/security definer/i);
+      expect(fromMigration.body, name).toMatch(/set search_path\s*=\s*''/i);
+      expect(fromMigration.body, name).toContain('private.current_employee_id()');
+      expect(fromMigration.body, name).toContain(
+        "set_config('app.attendance_mutation_source', 'self-off', true)"
+      );
+      expect(migration, name).toMatch(
+        new RegExp(`revoke all on function public\\.${name}\\(date\\) from public, anon`, 'i')
+      );
+      expect(migration, name).toMatch(
+        new RegExp(`grant execute on function public\\.${name}\\(date\\) to authenticated`, 'i')
+      );
+    }
+
+    const setFn = functions.find((fn) => fn.name === 'set_self_off_day');
+    expect(setFn.body).toContain('OFF_CONFLICT');
+    expect(setFn.body).toContain('LEAVE_OVERLAP');
+    expect(setFn.body).toContain('OFF_DATE_INVALID');
+
+    const cancelFn = functions.find((fn) => fn.name === 'cancel_self_off_day');
+    expect(cancelFn.body).toContain('OFF_NOT_FOUND');
+    expect(cancelFn.body).toContain('OFF_CANCEL_FORBIDDEN');
+    expect(cancelFn.body).toContain("v_existing.status <> 'OFF' or v_existing.source <> 'self-off'");
   });
 });
 

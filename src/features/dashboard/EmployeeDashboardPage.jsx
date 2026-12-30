@@ -21,6 +21,7 @@ import LeaveRequestModal from '../employees/LeaveRequestModal.jsx';
 import AttendanceMatrix from './AttendanceMatrix.jsx';
 import EmployeeActivity from './EmployeeActivity.jsx';
 import FutureEvents from './FutureEvents.jsx';
+import SelfOffModal from './SelfOffModal.jsx';
 
 export default function EmployeeDashboardPage({
   currentEmployee,
@@ -29,6 +30,8 @@ export default function EmployeeDashboardPage({
   requests,
   hasDataError = false,
   onSubmitRequest,
+  onSetSelfOff,
+  onCancelSelfOff,
   onEnsurePeriodLoaded,
 }) {
   const todayIso = getTodayIso();
@@ -36,6 +39,7 @@ export default function EmployeeDashboardPage({
     getRecapPeriodStartIso(todayIso)
   );
   const [isLeaveModalOpen, setIsLeaveModalOpen] = useState(false);
+  const [isSelfOffModalOpen, setIsSelfOffModalOpen] = useState(false);
   const [periodError, setPeriodError] = useState('');
   const [isPeriodLoading, setIsPeriodLoading] = useState(false);
   const periodRequestIdRef = useRef(0);
@@ -151,6 +155,14 @@ export default function EmployeeDashboardPage({
           )}
           <button
             type="button"
+            className="btn"
+            onClick={() => setIsSelfOffModalOpen(true)}
+          >
+            <CalendarIcon />
+            <span>Atur OFF (Libur)</span>
+          </button>
+          <button
+            type="button"
             className="btn btn-primary"
             onClick={() => setIsLeaveModalOpen(true)}
           >
@@ -256,6 +268,19 @@ export default function EmployeeDashboardPage({
             await onSubmitRequest(payload);
             setIsLeaveModalOpen(false);
           }}
+        />
+      )}
+
+      {isSelfOffModalOpen && currentEmployee && (
+        <SelfOffModal
+          key={`self-off-${currentEmployee.id}`}
+          isOpen={isSelfOffModalOpen}
+          onClose={() => setIsSelfOffModalOpen(false)}
+          employee={currentEmployee}
+          attendanceRecords={myAttendanceRecords}
+          requests={myRequests}
+          onSetSelfOff={onSetSelfOff}
+          onCancelSelfOff={onCancelSelfOff}
         />
       )}
     </>

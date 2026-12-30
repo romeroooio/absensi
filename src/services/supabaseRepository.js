@@ -80,6 +80,23 @@ function isMissingLateSchemaError(err) {
   );
 }
 
+function isMissingSelfOffSchemaError(err) {
+  const msg = String(err?.message || '').toLowerCase();
+  const code = String(err?.code || '');
+  return (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    code === '23514' ||
+    msg.includes('set_self_off_day') ||
+    msg.includes('cancel_self_off_day') ||
+    msg.includes('attendance_records_source_check')
+  );
+}
+
+function isValidIsoDateString(value) {
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(value || '').trim());
+}
+
 function isMissingShiftWindowColumnsError(err) {
   const msg = String(err?.message || '').toLowerCase();
   return (
@@ -766,6 +783,86 @@ export async function deleteAttendanceRecordFromDb(recordId) {
     .eq('id', recordId);
   if (error) throw error;
   return recordId;
+}
+
+export async function fetchEmployeeSelfOffRecords(employeeId, { limit = 60 } = {}) {
+  const client = assertClient();
+  const safeLimit = Math.max(1, Math.min(200, Number(limit) || 60));
+  const buildQuery = (columns) =>
+    client
+      .from('attendance_records')
+      .select(columns)
+      .eq('employee_id', employeeId)
+      .eq('status', 'OFF')
+      .eq('source', 'self-off')
+      .order('attendance_date', { ascending: false })
+      .limit(safeLimit);
+
+  let { data, error } = await buildQuery(ATTENDANCE_COLUMNS);
+  if (error && isMissingTelemetryColumnsError(error)) {
+    const retry = await buildQuery(LEGACY_ATTENDANCE_COLUMNS);
+    data = retry.data;
+    error = retry.error;
+  }
+  if (error) throw error;
+  return (data || []).map(mapAttendanceFromDb);
+}
+
+export async function setSelfOffDayInDb(attendanceDate) {
+  const trimmed = String(attendanceDate || '').trim();
+  if (!isValidIsoDateString(trimmed)) {
+    throwUserFacingError('Pilih tanggal OFF yang valid.');
+  }
+
+  const client = assertClient();
+  const { data, error } = await client.rpc('set_self_off_day', {
+    p_attendance_date: trimmed,
+  });
+
+  if (error) {
+    const parsed = parseRpcAppError(error);
+    if (parsed) throw createMappedRpcError(parsed);
+    if (isMissingSelfOffSchemaError(error)) {
+      throwUserFacingError('Layanan OFF mandiri belum siap di database. Hubungi Manajer/HR.');
+    }
+    throw error;
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Respons pencatatan OFF dari server tidak valid.');
+  }
+
+  return mapAttendanceFromDb(data);
+}
+
+export async function cancelSelfOffDayInDb(attendanceDate) {
+  const trimmed = String(attendanceDate || '').trim();
+  if (!isValidIsoDateString(trimmed)) {
+    throwUserFacingError('Pilih tanggal OFF yang valid.');
+  }
+
+  const client = assertClient();
+  const { data, error } = await client.rpc('cancel_self_off_day', {
+    p_attendance_date: trimmed,
+  });
+
+  if (error) {
+    const parsed = parseRpcAppError(error);
+    if (parsed) throw createMappedRpcError(parsed);
+    if (isMissingSelfOffSchemaError(error)) {
+      throwUserFacingError('Layanan OFF mandiri belum siap di database. Hubungi Manajer/HR.');
+    }
+    throw error;
+  }
+
+  if (!data || typeof data !== 'object') {
+    throw new Error('Respons pembatalan OFF dari server tidak valid.');
+  }
+
+  return {
+    deletedId: data.deleted_id || null,
+    date: data.attendance_date || trimmed,
+  };
 }
 
 function toFiniteNumberOrNull(value) {

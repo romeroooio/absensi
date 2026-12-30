@@ -2,6 +2,7 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import AppShell from '../components/layout/AppShell.jsx';
 import { CheckCircleIcon } from '../components/common/Icons.jsx';
 import {
+  cancelSelfOffDayInDb,
   changeOwnPasswordInDb,
   createDeviceChangeRequestInDb,
   createEmployeeWithAccountInDb,
@@ -26,6 +27,7 @@ import {
   recordQrCheckInToDb,
   recordQrCheckOutToDb,
   saveEmployeeToDb,
+  setSelfOffDayInDb,
   signInWithPassword,
   signOut,
   subscribeToAbsenChanges,
@@ -35,7 +37,7 @@ import {
   upsertOfficeShiftInDb,
   verifyOrRegisterTrustedDeviceInDb,
 } from '../services/supabaseRepository.js';
-import { getPresentShiftLabel, getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
+import { formatShortDateId, getPresentShiftLabel, getRecapPeriodRange, getTodayIso } from '../services/attendanceService.js';
 import { isSupabaseConfigured } from '../utils/supabase.js';
 import { mapUserError } from '../utils/errorMessages.js';
 import AbsenPage from '../features/absen/AbsenPage.jsx';
@@ -923,6 +925,46 @@ export default function App() {
     }
   };
 
+  const handleSetSelfOffDay = async (attendanceDate) => {
+    try {
+      const saved = await setSelfOffDayInDb(attendanceDate);
+      setAttendanceRecords((prev) => upsertAttendanceRow(prev, saved));
+      showToast(`Tanggal ${formatShortDateId(saved.date)} berhasil ditandai OFF.`);
+      return saved;
+    } catch (err) {
+      const mapped = toMappedError(err, 'Gagal menandai tanggal OFF. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
+    }
+  };
+
+  const handleCancelSelfOffDay = async (attendanceDate) => {
+    try {
+      const result = await cancelSelfOffDayInDb(attendanceDate);
+      const ownEmployeeId = userProfileRef.current?.employeeId || null;
+      setAttendanceRecords((prev) =>
+        prev.filter((item) => {
+          if (result.deletedId && item.id === result.deletedId) return false;
+          if (
+            ownEmployeeId &&
+            item.employeeId === ownEmployeeId &&
+            item.date === attendanceDate &&
+            item.source === 'self-off'
+          ) {
+            return false;
+          }
+          return true;
+        })
+      );
+      showToast(`OFF pada tanggal ${formatShortDateId(attendanceDate)} berhasil dibatalkan.`);
+      return result;
+    } catch (err) {
+      const mapped = toMappedError(err, 'Gagal membatalkan OFF. Coba lagi.');
+      showToast(mapped.message, 'error');
+      throw mapped;
+    }
+  };
+
   const handleQrCheckIn = async ({ officeId, shiftCode, coords, deviceId }) => {
     try {
       const saved = await recordQrCheckInToDb({
@@ -1552,6 +1594,8 @@ export default function App() {
                     requests={requests}
                     hasDataError={Boolean(dataError)}
                     onSubmitRequest={handleCreateLeaveRequest}
+                    onSetSelfOff={handleSetSelfOffDay}
+                    onCancelSelfOff={handleCancelSelfOffDay}
                     onEnsurePeriodLoaded={ensureAttendancePeriodLoaded}
                   />
                 </Suspense>
